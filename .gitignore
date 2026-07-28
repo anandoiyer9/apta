@@ -1,0 +1,9 @@
+/target/
+/.env
+/.idea/
+/.vscode/
+.DS_Store
+/artifacts/
+/tmp/
+/apps/web/node_modules/
+/apps/web/dist/
