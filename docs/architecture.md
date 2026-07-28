@@ -9,6 +9,10 @@
 5. Make the workflow legible to an applicant, processor, underwriter, compliance officer, auditor, and model validator—at different disclosure levels.
 6. Survive retries, vendor outages, duplicate messages, and long-running human pauses without losing state.
 
+## Core demo boundary
+
+This is a web application and background workflow system, not a voice or chatbot demo. Do not add telephony, microphones, STT, TTS, audio dependencies, voice lifecycle state, filler generation, or a conversational primary agent to the core build. Users operate through application screens, document/evidence views, workflow controls, and approval queues. See [Core demo](core-demo.md).
+
 ## 2. Recommended deployment shape
 
 Start with a modular monolith and two processes:

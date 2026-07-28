@@ -10,6 +10,10 @@ LLMs may classify documents, summarize evidence, and draft reviewer-facing narra
 
 Raw SSNs, full credit reports, bank statements, and document bodies do not travel in agent messages, prompts, browser events, logs, or traces. Agents receive opaque applicant and evidence references plus the minimum purpose-scoped facts needed for their task.
 
+## Core demo scope: browser workflow, no voice
+
+The core demo is a browser-based mortgage operations workbench. It has no voice agent, phone call, microphone, speech-to-text, text-to-speech, audio pipeline, or conversational turn loop. Mortgage agents are background workflow participants represented as nodes, tasks, findings, evidence, and approval requests in the web UI. Charaka contributes orchestration and safety patterns only; none of its voice stack is part of this application.
+
 ## Platform shape
 
 ```mermaid
@@ -67,7 +71,7 @@ flowchart TD
     CD --> CT["Clear to close, fund, post-close QC"]
 ```
 
-See [the Charaka lineage](docs/charaka-lineage.md), [full workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), and [delivery roadmap](docs/roadmap.md).
+See [the core demo scope](docs/core-demo.md), [Charaka lineage](docs/charaka-lineage.md), [full workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), and [delivery roadmap](docs/roadmap.md).
 
 ## Repository status
 

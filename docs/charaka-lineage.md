@@ -1,6 +1,6 @@
 # Charaka constellation lineage
 
-The concrete reference is the private repository `weilliptic-charaka-rust-voice-agent-constellation-demo`, including its `main` and `WEILLIPTIC` branches. Rina Nirnaya should preserve its strongest patterns while changing the persistence and authority model for mortgage lending.
+The concrete reference is the private repository `weilliptic-charaka-rust-voice-agent-constellation-demo`, including its `main` and `WEILLIPTIC` branches. Rina Nirnaya preserves selected orchestration, privacy, trace, receipt, and testing patterns. It does **not** port or use Charaka's voice, audio, telephony, speech, or conversational-agent stack.
 
 ## Patterns to carry forward
 
@@ -29,7 +29,7 @@ Charaka's `ConversationState` is appropriate for a bounded call. A mortgage can 
 
 ### A primary conversational agent is not the decision authority
 
-Charaka correctly conditions Maya on specialist tasks and then applies deterministic reply guardrails. Rina Nirnaya has no LLM “lead underwriter.” Its lead component is a Rust workflow orchestrator. An LLM may write a grounded internal summary or applicant-friendly explanation only after the authoritative facts, disposition, terms, conditions, and reason codes exist.
+Rina Nirnaya has no conversational primary agent and no LLM “lead underwriter.” Its lead component is a Rust workflow orchestrator. An LLM may write a grounded internal summary or applicant-friendly written explanation only after the authoritative facts, disposition, terms, conditions, and reason codes exist.
 
 ### The trace UI cannot receive full prompts
 
