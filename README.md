@@ -1,6 +1,6 @@
 # Rina Nirnaya
 
-**Rina Nirnaya** (from Sanskrit *ṛṇa*, loan/debt, and *nirṇaya*, decision) is a Rust-first reference platform for explainable, human-governed mortgage origination. It adapts the useful operating pattern from Ganak—a lead workflow, bounded specialist agents, deterministic tools, durable evidence, visible handoffs, and reviewer gates—to the much stricter privacy, fair-lending, timing, and decision-explanation requirements of consumer mortgage lending.
+**Rina Nirnaya** (from Sanskrit *ṛṇa*, loan/debt, and *nirṇaya*, decision) is a Rust-first reference platform for explainable, human-governed mortgage origination. It adapts Charaka's constellation architecture—concurrent extract-only specialists, code-enforced data gates, deterministic judgment, centralized traces, post-model guardrails, and offline scripted tests—and Ganak's durable evidence/reviewer workbench to the much stricter privacy, fair-lending, timing, and decision-explanation requirements of consumer mortgage lending.
 
 > This repository is an architecture scaffold and synthetic-data prototype, not a production loan origination system, a lender policy, or legal advice. Production use requires bank counsel, Compliance, Fair Lending, Information Security, Model Risk Management, Credit Risk, and independent validation.
 
@@ -67,7 +67,7 @@ flowchart TD
     CD --> CT["Clear to close, fund, post-close QC"]
 ```
 
-See [the full workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), and [delivery roadmap](docs/roadmap.md).
+See [the Charaka lineage](docs/charaka-lineage.md), [full workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), and [delivery roadmap](docs/roadmap.md).
 
 ## Repository status
 

@@ -30,6 +30,10 @@ Internal Rust crates should own domain boundaries:
 
 Split services later only for isolation or independent scaling: document processing, vendor connectivity, PII broker, model serving, and reporting are the likely first candidates.
 
+### Charaka-derived execution loop
+
+The inner execution loop follows Charaka's proven constellation shape: select only eligible specialists, run independent specialists concurrently, validate strict structured outputs, apply effects through deterministic Rust code, emit every handoff through one trace choke point, and apply post-model output guardrails. The mortgage version persists every step and treats mandatory control failures as workflow blockers. See [Charaka constellation lineage](charaka-lineage.md).
+
 ## 3. Control plane and data plane
 
 ```mermaid

@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use rina_domain::{
-    AgentKind, ApprovalRequirement, DecisionFactor, Disposition, EvidenceRef, WorkflowSnapshot,
+    AgentKind, ApplicationId, ApprovalRequirement, DecisionFactor, Disposition, EvidenceRef,
+    WorkflowSnapshot, WorkflowStage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +24,63 @@ pub struct AgentOutcome {
     pub findings: Vec<DecisionFactor>,
     pub confidence_basis_points: u16,
     pub requested_approval: ApprovalRequirement,
+}
+
+/// Mortgage equivalent of Charaka's TraceBus event. The observable event has
+/// an allow-listed schema and cannot carry prompts, messages, document text,
+/// extracted values, or arbitrary JSON. Restricted detail is stored separately
+/// and addressed by an encrypted evidence reference.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RedactedTraceEvent {
+    pub sequence: u64,
+    pub task_id: String,
+    pub application_ref: ApplicationId,
+    pub kind: TraceKind,
+    pub actor: TraceActor,
+    pub stage: WorkflowStage,
+    pub outcome: TraceOutcome,
+    pub duration_ms: Option<u64>,
+    pub evidence_count: u32,
+    pub approval: ApprovalRequirement,
+    pub restricted_payload_ref: Option<EvidenceRef>,
+    pub receipt_sha256: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "agent", rename_all = "snake_case")]
+pub enum TraceActor {
+    Orchestrator,
+    Agent(AgentKind),
+    PolicyEngine,
+    ApprovalService,
+    Guardrail,
+    ExternalSystem,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TraceKind {
+    WorkflowTransition,
+    PiiGate,
+    AgentRequest,
+    AgentResponse,
+    DeterministicEffect,
+    PolicyEvaluation,
+    ExternalToolCall,
+    ApprovalGate,
+    GuardrailOverride,
+    ReceiptAnchored,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TraceOutcome {
+    Started,
+    Passed,
+    Blocked,
+    NeedsReview,
+    FailedRetryable,
+    FailedTerminal,
 }
 
 #[async_trait]
@@ -70,9 +128,11 @@ pub struct AgentError {
 
 #[cfg(test)]
 mod tests {
-    use rina_domain::{ApprovalRequirement, Disposition};
+    use rina_domain::{AgentKind, ApplicationId, ApprovalRequirement, Disposition, WorkflowStage};
 
-    use super::{ApprovalContext, required_approval};
+    use super::{
+        ApprovalContext, RedactedTraceEvent, TraceActor, TraceKind, TraceOutcome, required_approval,
+    };
 
     #[test]
     fn decline_requires_senior_underwriter() {
@@ -102,5 +162,28 @@ mod tests {
             required_approval(&context),
             ApprovalRequirement::DualControl
         );
+    }
+
+    #[test]
+    fn observable_trace_contract_has_no_freeform_sensitive_payload() {
+        let event = RedactedTraceEvent {
+            sequence: 7,
+            task_id: "task_demo_007".into(),
+            application_ref: ApplicationId("app_demo_001".into()),
+            kind: TraceKind::AgentResponse,
+            actor: TraceActor::Agent(AgentKind::IncomeAndEmployment),
+            stage: WorkflowStage::Verification,
+            outcome: TraceOutcome::NeedsReview,
+            duration_ms: Some(212),
+            evidence_count: 3,
+            approval: ApprovalRequirement::Underwriter,
+            restricted_payload_ref: None,
+            receipt_sha256: Some("demo_commitment".into()),
+        };
+
+        let json = serde_json::to_string(&event).expect("serialize trace event");
+        for prohibited_field in ["ssn", "prompt", "messages", "document_text", "raw_payload"] {
+            assert!(!json.contains(prohibited_field));
+        }
     }
 }

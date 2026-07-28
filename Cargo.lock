@@ -375,6 +375,7 @@ dependencies = [
  "async-trait",
  "rina-domain",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
