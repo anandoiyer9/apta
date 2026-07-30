@@ -1,0 +1,8 @@
+.git
+.env
+target
+web/node_modules
+web/dist
+web/.vinext
+web/.wrangler
+.DS_Store

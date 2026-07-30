@@ -1,120 +1,129 @@
 # Rina Nirnaya
 
-**Rina Nirnaya** (from Sanskrit *ṛṇa*, loan/debt, and *nirṇaya*, decision) is a Rust-first reference platform for explainable, human-governed mortgage origination. It adapts Charaka's constellation architecture—concurrent extract-only specialists, code-enforced data gates, deterministic judgment, centralized traces, post-model guardrails, and offline scripted tests—and Ganak's durable evidence/reviewer workbench to the much stricter privacy, fair-lending, timing, and decision-explanation requirements of consumer mortgage lending.
+**Rina Nirnaya** (Sanskrit: *ṛṇa*, loan/debt; *nirṇaya*, decision) is a Rust-first, explainable mortgage loan-manufacturing control plane. It demonstrates how bounded AI specialists, deterministic policy and calculation services, an approved agency AUS, and accountable humans can cooperate without turning a language model into a lender.
 
-> This repository is an architecture scaffold and synthetic-data prototype, not a production loan origination system, a lender policy, or legal advice. Production use requires bank counsel, Compliance, Fair Lending, Information Security, Model Risk Management, Credit Risk, and independent validation.
+The included banker-facing demo follows one deliberately narrow lane: **retail conventional conforming purchase, primary residence, one-unit property, first lien, 30-year fixed, Fannie Mae Desktop Underwriter**. Every applicant, document, vendor response, identifier, and decision is synthetic.
 
-## Non-negotiable design rule
+> This is a reference implementation and demonstration—not a production LOS, lender policy, credit decision, compliance conclusion, or legal advice. Production deployment requires bank Credit Risk, Compliance, Fair Lending, Legal, Information Security, Model Risk Management, third-party risk, and independent validation.
 
-LLMs may classify documents, summarize evidence, and draft reviewer-facing narratives. They do **not** approve or decline a loan. A versioned rules engine, approved risk models or external automated underwriting system (AUS), and an accountable human decision authority produce the disposition and its actual reason codes.
+## What is implemented
 
-Raw SSNs, full credit reports, bank statements, and document bodies do not travel in agent messages, prompts, browser events, logs, or traces. Agents receive opaque applicant and evidence references plus the minimum purpose-scoped facts needed for their task.
+- A typed Rust mortgage domain model covering application facts, pricing, appraisal/title/flood, AUS findings, calculations, conditions, deadlines, approvals, evidence lineage, closing/delivery readiness, and QC.
+- A durable state machine that prevents required control gates from being skipped.
+- Concurrent Tokio specialist execution with strict task/outcome schemas and graceful degradation.
+- Deterministic material-change propagation, stale-finding invalidation, decision-version pinning, and replay.
+- Human approval commands with optimistic concurrency, role authority, required rationale, and separation of duties.
+- PostgreSQL JSONB snapshots, append-only safe audit events, and automatic migrations; an in-memory seeded mode runs without infrastructure.
+- Axum REST endpoints and a server-sent-event stream for redacted case activity.
+- A responsive mortgage operations workbench with pipeline, loan workspace, workflow map, evidence graph, approval center, compliance/delivery console, and under-the-hood event wire.
+- Offline, deterministic synthetic scenarios—no third-party credentials or model spend required.
+- No voice, phone, microphone, audio, speech, or conversational primary-agent surface.
 
-## Core demo scope: browser workflow, no voice
+## Product boundary
 
-The core demo is a browser-based mortgage operations workbench. It has no voice agent, phone call, microphone, speech-to-text, text-to-speech, audio pipeline, or conversational turn loop. Mortgage agents are background workflow participants represented as nodes, tasks, findings, evidence, and approval requests in the web UI. Charaka contributes orchestration and safety patterns only; none of its voice stack is part of this application.
-
-## Platform shape
+Language models may classify documents, propose typed extractions, reconcile evidence, and draft grounded reviewer summaries. They cannot approve, decline, counteroffer, price, waive conditions, or create material adverse-action reasons.
 
 ```mermaid
 flowchart LR
-    UI["Applicant and operations UI"] --> API["Rust API / BFF"]
-    API --> WF["Durable mortgage orchestrator"]
-    WF --> AG["Bounded specialist agents"]
-    AG --> TOOLS["Deterministic calculators, policy rules, AUS adapters"]
-    WF --> GATE["Human approval service"]
-    WF --> EVT["Redacted event and evidence ledger"]
+    UI["Mortgage operations workbench"] --> API["Rust / Axum control plane"]
+    API --> WF["Durable orchestrator"]
+    WF --> AG["Bounded specialists"]
+    AG --> CALC["Deterministic calculators & policy"]
+    AG --> AUS["Controlled DU adapter"]
+    CALC --> GATE["Human authority gate"]
+    AUS --> GATE
+    WF --> EVT["Redacted event & evidence ledger"]
     EVT --> UI
-
     WF --> PG[("PostgreSQL")]
-    AG --> VAULT["PII broker / token vault"]
-    AG --> DOCS["Encrypted document store"]
-    AG --> EXT["Credit, VOE/VOI, appraisal, title, fraud, AUS"]
 ```
 
-The first implementation should be a modular monolith, not a fleet of microservices. Rust boundaries become separate workers only where scale, isolation, vendor connectivity, or regulatory separation requires it.
+## Run it
 
-## Suggested agent roster
+Prerequisites: Rust 1.97.1, Node.js 22.13+, and npm. PostgreSQL is optional.
 
-| Agent | Bounded responsibility | Decision authority |
+Terminal 1:
+
+```bash
+cargo run -p rina-api
+```
+
+Without `DATABASE_URL`, the API starts with an in-memory synthetic portfolio. To use PostgreSQL:
+
+```bash
+export DATABASE_URL=postgres://rina:rina@127.0.0.1:5432/rina_nirnaya
+cargo run -p rina-api
+```
+
+Terminal 2:
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open the local URL printed by the web development server. The workbench reports whether it reached the Rust API at `http://127.0.0.1:8080`; it retains a client-side scripted replay if the API is unavailable.
+
+Alternatively, with Docker available:
+
+```bash
+docker compose up --build
+```
+
+## Demonstration script
+
+1. Start in **Loan pipeline** and call out real operational signals: owner, stage, condition count, approvals, compliance SLA, and lock exposure.
+2. Open synthetic loan `RN-10428`. Its appraisal came in at `$768,000` rather than `$800,000`, changing LTV from `80.0%` to `83.3%` and creating a mortgage-insurance condition.
+3. Show that only 11 months of bonus history are supported. Approved income policy excludes the bonus, changes monthly qualifying income, and recalculates DTI from `38.1%` to `42.7%`.
+4. Open **Evidence graph** and trace both facts to a precise document/provider location, typed field, transformation, policy, and downstream consumers.
+5. Select **Run controlled replay**. Independent specialists execute concurrently, Rust applies effects, the previous DU/decision snapshot is invalidated, and the current package stops at a human gate.
+6. In **Approval center**, review actual factors, unresolved warnings, policy/AUS/evidence versions, authority, and separation-of-duties checks. Return, escalate, or authorize conditional approval with a required rationale.
+7. In **Compliance**, show TRID and valuation clocks, the changed-circumstance review, rate lock, pre-funding/post-close QC, HMDA, UCD, ULDD, saleability, and servicing readiness.
+8. Finish in **Under the hood**: the browser sees structured safe effects and receipt commitments—not raw prompts, document bodies, account numbers, or SSNs.
+
+## HTTP surface
+
+| Method | Endpoint | Purpose |
 | --- | --- | --- |
-| Intake | Capture application, detect the six-piece TRID trigger, validate consent and completeness | None |
-| Identity & Fraud | Identity proofing, sanctions/fraud provider orchestration, mismatch detection | Escalation only |
-| Document Intelligence | Classify documents and propose typed field extraction with page-level evidence | None |
-| Income & Employment | Calculate qualifying income using approved calculators and verification sources | Findings only |
-| Assets & Liabilities | Reconcile assets, debts, reserves, large deposits, and source-of-funds exceptions | Findings only |
-| Credit | Pull and normalize bureau data after consent; surface disputes, freezes, and liabilities | Findings only |
-| Product Eligibility | Evaluate bank overlays, program eligibility, limits, and pricing inputs | Deterministic rules |
-| Collateral | Coordinate appraisal/AVM, title, flood, insurance, and property eligibility | Findings only |
-| AUS Integration | Submit the controlled loan data snapshot to the approved AUS and retain findings | External AUS output |
-| Compliance | Run timing, fair-lending, prohibited-feature, disclosure, and policy controls | Block/escalate |
-| Decision Explanation | Map actual rules/model/AUS factors to specific reason codes and draft notices | No new reasons |
-| Conditions & Closing | Track prior-to-doc/funding conditions, closing disclosure controls, and clear-to-close | Gated workflow |
+| `GET` | `/api/health` | Service and persistence status |
+| `GET` | `/api/platform` | Product boundary and authority principles |
+| `GET` | `/api/portfolio` | Pipeline metrics and case summaries |
+| `GET` | `/api/applications/{id}` | Complete synthetic case workspace |
+| `POST` | `/api/applications/{id}/run` | Concurrent deterministic constellation replay |
+| `POST` | `/api/applications/{id}/approvals` | Versioned human approval command |
+| `GET` | `/api/events` | Redacted SSE event stream |
 
-## Mortgage lifecycle
+## Repository map
 
-```mermaid
-flowchart TD
-    A["Application intake"] --> C["Consent and six-piece completeness check"]
-    C -->|"Incomplete"| N["Notice / request for information"]
-    C -->|"Complete"| D["Required disclosures and compliance clocks"]
-    D --> V["Parallel verification: identity, documents, income, assets, credit, collateral"]
-    V --> P["Product rules and AUS"]
-    P --> Q["Quality, fraud, fair-lending, and explanation controls"]
-    Q --> H{"Human approval gate"}
-    H -->|"Return"| V
-    H -->|"Approve"| K["Conditional approval and conditions"]
-    H -->|"Counteroffer"| O["Counteroffer workflow"]
-    H -->|"Decline"| X["Adverse action notice and retained evidence"]
-    K --> F["Final underwriting"]
-    F --> CD["Closing disclosure waiting period"]
-    CD --> CT["Clear to close, fund, post-close QC"]
+```text
+apps/api/                 Axum HTTP/SSE control plane
+crates/domain/            Mortgage types and explicit state machine
+crates/orchestrator/      Specialist contracts, replay, gates, approvals
+crates/storage/           In-memory and PostgreSQL repositories
+migrations/               PostgreSQL schema migrations
+web/                      Non-voice mortgage operations workbench
+fixtures/synthetic/       Synthetic-only scenario boundary
+docs/                     Architecture, workflow, security, and roadmap
 ```
 
-See [the core demo scope](docs/core-demo.md), [Charaka lineage](docs/charaka-lineage.md), [full workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), and [delivery roadmap](docs/roadmap.md).
-
-## Repository status
-
-The scaffold contains:
-
-- A typed Rust mortgage workflow state machine with tests.
-- Structured, reference-only agent contracts.
-- A conservative approval-gate policy illustrating senior/dual-control escalation.
-- A minimal Axum API with health and platform endpoints.
-- Architecture, workflow, data, UI, compliance, and delivery plans.
-- A hard rule that fixtures must be synthetic and non-identifying.
-
-## Local verification
+## Verify it
 
 ```bash
 cargo fmt --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
-cargo run -p rina-api
-curl http://127.0.0.1:8080/api/health
+cd web
+npm test
+npm run lint
 ```
 
-## Repository map
+The key design documents are [core demo](docs/core-demo.md), [mortgage workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), and [Charaka lineage](docs/charaka-lineage.md).
 
-```text
-apps/api/                 Axum API entry point
-crates/domain/            Mortgage state and evidence types
-crates/orchestrator/      Agent contracts and approval gates
-docs/                     Architecture, workflow, controls, and roadmap
-fixtures/synthetic/       Synthetic-only demo scenarios
-```
+## Security stance
 
-## Primary regulatory and governance anchors
-
-The plan currently maps controls to:
-
-- [CFPB Regulation B notifications](https://www.consumerfinance.gov/rules-policy/regulations/1002/9/) and [record retention](https://www.consumerfinance.gov/rules-policy/regulations/1002/12/).
-- [CFPB TRID FAQs](https://www.consumerfinance.gov/compliance/compliance-resources/mortgage-resources/tila-respa-integrated-disclosures/tila-respa-integrated-disclosure-faqs/).
-- [CFPB complex-algorithm adverse-action guidance](https://www.consumerfinance.gov/compliance/circulars/circular-2022-03-adverse-action-notification-requirements-in-connection-with-credit-decisions-based-on-complex-algorithms/).
-- [CFPB automated valuation model quality-control rule](https://www.consumerfinance.gov/rules-policy/final-rules/quality-control-standards-for-automated-valuation-models/).
-- [HUD fair-lending protections](https://www.hud.gov/program_offices/fair_housing_equal_opp/fair_housing_rights_and_obligations).
-- [Federal Reserve SR 11-7 model-risk guidance](https://www.federalreserve.gov/supervisionreg/srletters/sr1107.htm) and the [OCC Model Risk Management booklet](https://www.occ.treas.gov/publications-and-resources/publications/comptrollers-handbook/files/model-risk-management/pub-ch-model-risk.pdf).
-- [FFIEC/CFPB HMDA filing resources](https://ffiec.cfpb.gov/).
-- [NIST AI Risk Management Framework](https://www.nist.gov/itl/ai-risk-management-framework).
-
-These anchors are a starting control inventory. The applicable requirements depend on institution, regulator, product, lien, property, jurisdiction, investor, channel, and date.
+- Raw SSNs, full account numbers, bureau payloads, document bodies, and unbounded prompts do not belong in agent envelopes, browser events, logs, metrics, or audit summaries.
+- Agents receive opaque application/evidence references and minimum purpose-scoped data grants.
+- Documents are untrusted input. Their contents cannot expand tool access or alter system policy.
+- Protected-class monitoring data belongs in a separately permissioned fair-lending environment and is unavailable to decision agents.
+- Every material decision pins workflow, policy, product, pricing, AUS adapter, model/tool, data snapshot, evidence manifest, human authority, and receipt commitments.
+- Real customer data must not be connected until the institution completes its data inventory, threat model, access model, retention/legal-hold plan, vendor review, model validation, fair-lending testing, and incident-response work.

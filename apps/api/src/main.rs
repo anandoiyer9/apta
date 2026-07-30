@@ -1,5 +1,4 @@
-use axum::{Json, Router, routing::get};
-use serde_json::{Value, json};
+use rina_api::engine_from_environment;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -11,28 +10,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let app = Router::new()
-        .route("/api/health", get(health))
-        .route("/api/platform", get(platform));
+    let (engine, persistence_mode) = engine_from_environment().await?;
+    let app = rina_api::app(engine, persistence_mode);
     let bind = std::env::var("APP_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let listener = TcpListener::bind(&bind).await?;
-    tracing::info!(%bind, "Rina Nirnaya API listening");
-    axum::serve(listener, app).await?;
+    tracing::info!(%bind, "Rina Nirnaya mortgage control plane listening");
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
     Ok(())
 }
 
-async fn health() -> Json<Value> {
-    Json(json!({
-        "status": "ok",
-        "service": "rina-api",
-        "version": env!("CARGO_PKG_VERSION")
-    }))
-}
-
-async fn platform() -> Json<Value> {
-    Json(json!({
-        "name": "Rina Nirnaya",
-        "principle": "LLMs assist; deterministic controls and accountable humans decide",
-        "pii_mode": "reference_only_in_agent_messages"
-    }))
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("install Ctrl+C handler");
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("install termination handler")
+            .recv()
+            .await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
 }

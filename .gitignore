@@ -5,5 +5,7 @@
 .DS_Store
 /artifacts/
 /tmp/
-/apps/web/node_modules/
-/apps/web/dist/
+/web/node_modules/
+/web/dist/
+/web/.vinext/
+/web/.wrangler/

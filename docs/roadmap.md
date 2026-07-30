@@ -1,5 +1,11 @@
 # Delivery roadmap
 
+## Reference implementation status — July 2026
+
+The repository now delivers the first banker-facing synthetic vertical slice. Implemented capabilities include the Rust state machine and typed domain, concurrent scripted specialists, deterministic replay and invalidation, evidence/condition/deadline/AUS objects, versioned human approval with authority and separation-of-duties checks, PostgreSQL snapshots and document bytes, append-only safe audit events, Axum REST/SSE, and all seven workbench views.
+
+The remaining phases below describe the work required to turn the reference demo into an institution-controlled pilot or production system. In particular, the repository does not yet include a real LOS, DU/LPA, bureau, verification, pricing, document-model, SSO/KMS, WORM archive, or customer-data connection. Those boundaries are intentionally scripted or represented by interfaces and synthetic records.
+
 ## Recommended first vertical slice
 
 Build one synthetic conventional purchase application from submitted intake through conditional approval or adverse action. Avoid production integrations initially; vendor adapters return signed fixture responses. The demonstration succeeds when a reviewer can replay every fact, calculation, reason, agent handoff, and approval from the web UI.
