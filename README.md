@@ -88,7 +88,9 @@ docker compose up --build
 5. Select **Run controlled replay**. Independent specialists execute concurrently, Rust applies effects, the previous DU/decision snapshot is invalidated, and the current package stops at a human gate.
 6. In **Approval center**, review actual factors, unresolved warnings, policy/AUS/evidence versions, authority, and separation-of-duties checks. Return, escalate, or authorize conditional approval with a required rationale.
 7. In **Compliance**, show TRID and valuation clocks, the changed-circumstance review, rate lock, pre-funding/post-close QC, HMDA, UCD, ULDD, saleability, and servicing readiness.
-8. Finish in **Under the hood**: the browser sees structured safe effects and receipt commitments—not raw prompts, document bodies, account numbers, or SSNs.
+8. Finish in **Under the hood**. On `main`, show how protected infrastructure can still hand readable synthetic PII between authorized runtimes and retain conventional operator-custodied logs. In the `weilliptic` deployment, show the same hops as TCrypt envelopes with signed, linked receipts, then run the same controlled tamper challenge.
+
+For the two-browser presentation, use the exact commands and narration in the [dual-instance video demo runbook](docs/video-demo-runbook.md).
 
 ## HTTP surface
 
@@ -130,7 +132,7 @@ npm test
 npm run lint
 ```
 
-The key design documents are [core demo](docs/core-demo.md), [mortgage workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), and [Charaka lineage](docs/charaka-lineage.md).
+The key design documents are [core demo](docs/core-demo.md), [mortgage workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), [dual-instance video demo](docs/video-demo-runbook.md), and [Charaka lineage](docs/charaka-lineage.md).
 
 Use [branch comparison](docs/branch-comparison.md) to run `main` and `weilliptic` together. The [Weilliptic integration notes](docs/weilliptic-integration.md) distinguish implemented cryptographic proof from the live SDK and chain-submission boundary.
 

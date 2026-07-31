@@ -35,12 +35,11 @@ test("server-renders the mortgage operations workbench", async () => {
   assert.match(html, /Mortgage operations/);
   assert.match(html, /Portfolio provenance: synthetic/i);
   assert.match(html, /APT-10428/);
-  assert.match(html, /Nine bounded agents run in both lanes/);
+  assert.match(html, /Meera Shah/);
+  assert.match(html, /San Francisco/);
+  assert.match(html, /Approve with conditions/);
+  assert.match(html, /Human underwriting review required/);
   assert.match(html, /Trust comparison/);
-  assert.match(html, /Same agents\. Same decision\. Different proof\./);
-  assert.match(html, /Production pattern today/);
-  assert.match(html, /Production with Weilliptic/);
-  assert.match(html, /Four questions from an examiner/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/i);
 });
 
@@ -62,6 +61,11 @@ test("removes starter assets and keeps the core demo non-voice", async () => {
   assert.match(page, /continuous evidence generated with execution/i);
   assert.match(page, /Legal and regulatory compliance still depends/i);
   assert.match(page, /No specialist can approve/);
+  assert.match(page, /Weilliptic proof layer/);
+  assert.match(page, /Production with Weilliptic/);
+  assert.match(page, /Airflow task \/ XCom/);
+  assert.match(page, /TCrypt protected/);
+  assert.match(page, /Verification failed at receipt #02/);
   assert.doesNotMatch(page, /microphone|speech-to-text|text-to-speech|voice agent/i);
   assert.match(css, /--navy-950/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);

@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { agents, loanCases, type CaseEvent, type CaseEvidence, type LoanCase, type Tone } from "./demo-data";
 
+const deploymentMode: "baseline" | "weilliptic" = "weilliptic";
+
 type View =
   | "pipeline"
   | "workspace"
@@ -32,7 +34,7 @@ const viewCopy: Record<View, { eyebrow: string; title: string; description: stri
   evidence: { eyebrow: "Evidence lineage", title: "Evidence graph", description: "Trace each material fact from source location through transformations to its decision use." },
   approvals: { eyebrow: "Human authority", title: "Approval center", description: "Review the current decision snapshot, unresolved warnings, evidence, and separation-of-duties result." },
   compliance: { eyebrow: "Control calendar", title: "Compliance & delivery", description: "Disclosure clocks, changed circumstances, valuation delivery, QC, HMDA, and investor readiness." },
-  audit: { eyebrow: "Operations telemetry", title: "Under the hood", description: "Safe handoffs, policy effects, version pins, and receipt commitments without applicant PII." },
+  audit: { eyebrow: "Agent execution evidence", title: "Under the hood", description: deploymentMode === "weilliptic" ? "TCrypt-protected handoffs and signed, linked receipts around the same regulated-agent workflow." : "Conventional protected infrastructure with readable task payloads and institution-controlled execution logs." },
 };
 
 type ReceiptComparisonPayload = {
@@ -44,7 +46,7 @@ type ReceiptComparisonPayload = {
       content_commitment_sha256?: string;
       wallet_address?: string;
       signature_base64url?: string;
-      tcrypt?: { envelope_id?: string; algorithm?: string };
+      tcrypt?: { envelope_id?: string; algorithm?: string; ciphertext_base64url?: string; aad_sha256?: string; plaintext_sha256?: string };
       cerebrum?: { run_status?: string; current_step?: string };
       anchor?: { state?: string; transaction_hash?: string | null };
       verification?: { signature_valid?: boolean; tcrypt_reveal_valid?: boolean };
@@ -80,7 +82,7 @@ function SectionTitle({ title, kicker, action }: { title: string; kicker?: strin
 }
 
 export default function Home() {
-  const [view, setView] = useState<View>("comparison");
+  const [view, setView] = useState<View>("workspace");
   const [selectedLoan, setSelectedLoan] = useState("APT-10428");
   const [selectedEvidence, setSelectedEvidence] = useState("EV-102");
   const [running, setRunning] = useState(false);
@@ -130,9 +132,9 @@ export default function Home() {
     setCompletedAgents([]);
     setEvents([]);
     const base = process.env.NEXT_PUBLIC_RINA_API_BASE ?? "http://127.0.0.1:8080";
-    if (apiStatus === "connected") {
-      fetch(`${base}/api/applications/${selected.appId}/run`, { method: "POST" }).catch(() => undefined);
-    }
+    const workflowRequest = apiStatus === "connected"
+      ? fetch(`${base}/api/applications/${selected.appId}/run`, { method: "POST" }).catch(() => undefined)
+      : null;
     for (let index = 0; index < agents.length; index += 1) {
       await new Promise((resolve) => window.setTimeout(resolve, index < 2 ? 180 : 260));
       setCompletedAgents((current) => [...current, index]);
@@ -157,6 +159,13 @@ export default function Home() {
       kind: "approval.gate",
       receipt: "rcpt-live-gate…4f",
     }, ...current]);
+    await workflowRequest;
+    if (apiStatus === "connected") {
+      fetch(`${base}/api/applications/${selected.appId}/receipt-comparison`)
+        .then((response) => response.ok ? response.json() : Promise.reject(new Error("receipt evidence unavailable")))
+        .then((payload: ReceiptComparisonPayload) => setComparisonPayload(payload))
+        .catch(() => setComparisonPayload(null));
+    }
     setApprovalStatus("Pending");
     setRunning(false);
     setToast("Controlled replay complete · human authority preserved");
@@ -239,6 +248,7 @@ export default function Home() {
         <header className="topbar">
           <div className="breadcrumbs"><span>Mortgage operations</span><b>/</b><strong>{view === "pipeline" ? "Pipeline" : selected.id}</strong></div>
           <div className="top-actions">
+            <span className={`deployment-badge deployment-${deploymentMode}`}>{deploymentMode === "weilliptic" ? "Weilliptic proof layer" : "Current architecture"}</span>
             <span className={`connection connection-${apiStatus}`}><i />{apiStatus === "connected" ? "Rust API connected" : apiStatus === "checking" ? "Checking API" : "Offline replay mode"}</span>
             <button className="icon-button" aria-label="Notifications">3</button>
             <button className="primary-button" onClick={view === "comparison" ? runComparison : runReplay} disabled={running || comparisonRunning}>{comparisonRunning ? "Verifying receipts…" : running ? "Running controls…" : view === "comparison" ? "Run comparison" : "Run controlled replay"}</button>
@@ -258,7 +268,7 @@ export default function Home() {
           {view === "evidence" && <EvidenceView loan={selected} selected={selectedEv} onSelect={setSelectedEvidence} />}
           {view === "approvals" && <Approvals loan={selected} status={approvalStatus} comment={comment} setComment={setComment} decide={decide} onEvidence={() => setView("evidence")} />}
           {view === "compliance" && <Compliance loan={selected} />}
-          {view === "audit" && <Audit loan={selected} events={events} />}
+          {view === "audit" && <Audit loan={selected} events={events} payload={comparisonPayload} />}
         </div>
         <footer className="app-footer"><span>Apta UAT-3</span><span>Portfolio provenance: synthetic identities, documents, bureau data, properties, and decisions</span><span>Market calibration: public May 2026 aggregates</span></footer>
       </main>
@@ -519,9 +529,33 @@ function Compliance({ loan }: { loan: LoanCase }) {
 
 function Readiness({ title, status, tone, detail }: { title: string; status: string; tone: Tone; detail: string }) { return <div className="readiness"><div><Dot tone={tone} /><span>{title}</span></div><strong>{status}</strong><small>{detail}</small></div>; }
 
-function Audit({ loan, events }: { loan: LoanCase; events: CaseEvent[] }) {
-  return <div className="audit-layout"><section className="panel"><SectionTitle title="Redacted message envelopes" kicker="Allow-listed browser event schema · application reference only" action={<Pill tone="good">DLP passing</Pill>} /><div className="audit-table"><div className="audit-row audit-head"><span>Seq / time</span><span>Event</span><span>Actor</span><span>Safe effect</span><span>Receipt</span></div>{events.map((event, index) => <div className="audit-row" key={`${event.receipt}-${index}`}><span><strong>#{108 - index}</strong><small>{event.time}</small></span><span><code>{event.kind}</code><Pill tone={event.tone}>{event.tone === "good" ? "passed" : "review"}</Pill></span><span><strong>{event.actor}</strong><small>Service identity pinned</small></span><span><strong>{event.title}</strong><small>{event.detail}</small></span><span><code>{event.receipt}</code><small>SHA-256 commitment</small></span></div>)}</div></section>
-    <aside className="audit-side"><section className="panel"><SectionTitle title="Version manifest" kicker={`Frozen for ${loan.id} · ${loan.loan.decisionVersion}`} /><Manifest label="Workflow" value="mortgage-conventional@1.5.0" /><Manifest label="Policy" value={loan.loan.policy} /><Manifest label="Product" value={loan.product} /><Manifest label="Pricing" value={`${loan.loan.rate} · ${loan.loan.apr} APR`} /><Manifest label="AUS adapter" value="agency-aus-adapter@3.4.2" /><Manifest label="Document models" value="document-suite@2026.07-approved" /><Manifest label="Rust tool build" value="apta-engine@demo.4" /></section><section className="panel guardrail-panel"><SectionTitle title="PII & authority guardrails" kicker="Code-enforced boundaries" /><Check label="Raw SSN in event stream" value="Denied" /><Check label="Document body in prompt trace" value="Denied" /><Check label="Agent final disposition" value="Denied" /><Check label="Unversioned policy" value="Denied" /><Check label="Self-approval" value="Denied" /><Check label="Unsupported evidence claim" value="Denied" /></section></aside></div>;
+function Audit({ loan, events, payload }: { loan: LoanCase; events: CaseEvent[]; payload: ReceiptComparisonPayload | null }) {
+  const [tamperTested, setTamperTested] = useState(false);
+  const isWeilliptic = deploymentMode === "weilliptic";
+  const receipts = payload?.weilliptic?.receipts ?? [];
+  const syntheticSsn = `561-24-${loan.borrower.ssn.slice(-4)}`;
+  const rawMessages = [
+    { seq: "01", transport: "Airflow task / XCom", from: "Application intake", to: "Document agent", purpose: "application.normalize", payload: `{"applicant":"${loan.name}","ssn":"${syntheticSsn}","fico":${loan.borrower.fico}}` },
+    { seq: "02", transport: "Work queue", from: "Document agent", to: "Income agent", purpose: "income.verify", payload: `{"employer":"${loan.borrower.employment}","monthly_income":27083,"evidence":"EV-102"}` },
+    { seq: "03", transport: "Tool gateway", from: "Income agent", to: "Agency AUS", purpose: "aus.resubmit", payload: `{"fico":${loan.borrower.fico},"dti":"40.8%","ltv":"75.3%","loan":"${loan.loan.amount}"}` },
+    { seq: "04", transport: "Orchestrator state", from: "Agency AUS", to: "Approval service", purpose: "approval.prepare", payload: `{"applicant":"${loan.name}","finding":"${loan.loan.aus}","manifest":"${loan.loan.manifest}"}` },
+  ];
+
+  return <div className="audit-demo">
+    <section className={`panel execution-posture ${isWeilliptic ? "posture-weilliptic" : "posture-baseline"}`}>
+      <div><span>{isWeilliptic ? "Production with Weilliptic" : "Production pattern today"}</span><h2>{isWeilliptic ? "Payloads protected · actions provable" : "Infrastructure protected · payloads readable"}</h2><p>{isWeilliptic ? "The same agents, tools, and human gate now exchange TCrypt envelopes and emit wallet-signed, hash-linked receipts." : "TLS, IAM, KMS, RBAC, and DLP protect the environment. Authorized services still process plaintext inside task payloads, queues, tool calls, and runtime memory."}</p></div>
+      <div className="posture-controls">{(isWeilliptic ? ["TLS + IAM", "TCrypt sealed", "Signed receipts", "Anchor ready"] : ["TLS + IAM", "KMS at rest", "RBAC + DLP", "Conventional logs"]).map((control) => <span key={control}>{isWeilliptic ? "✓" : "•"} {control}</span>)}</div>
+    </section>
+
+    <section className="panel agent-wire-panel">
+      <SectionTitle title="Agent-to-agent payload wire" kicker={`${loan.id} · identical synthetic workflow · internal trusted processing zone`} action={<Pill tone={isWeilliptic ? "good" : "warn"}>{isWeilliptic ? "TCrypt protected" : "Plaintext at hop"}</Pill>} />
+      <div className="agent-wire-table"><div className="agent-wire-row agent-wire-head"><span>Hop</span><span>Transport</span><span>Agent handoff</span><span>{isWeilliptic ? "Protected payload" : "Readable payload"}</span><span>{isWeilliptic ? "Receipt" : "Log record"}</span></div>{rawMessages.map((message, index) => { const receipt = receipts[index]; const ciphertext = receipt?.tcrypt?.ciphertext_base64url; return <div className="agent-wire-row" key={message.seq}><span><b>{message.seq}</b><small>{message.purpose}</small></span><span><strong>{message.transport}</strong><small>{isWeilliptic ? "Routes opaque content" : "TLS terminates at service"}</small></span><span><strong>{message.from}</strong><small>→ {message.to}</small></span><span><code>{isWeilliptic ? ciphertext ? `tcrypt:v1:${receipt?.tcrypt?.envelope_id}:${ciphertext.slice(0, 28)}…` : `tcrypt:v1:apt-${message.seq}:sealed-envelope` : message.payload}</code><small>{isWeilliptic ? "Plaintext available only at authorized execution edge" : "Synthetic PII · readable by the authorized runtime"}</small></span><span><code>{isWeilliptic ? receipt?.receipt_id ?? `wrcpt-pending-${message.seq}` : `trace-${loan.id.toLowerCase()}-${message.seq}`}</code><small>{isWeilliptic ? `${index === 0 ? "genesis" : `prev #${index}`} · ${receipt?.verification?.signature_valid === false ? "signature failed" : "signature valid"}` : "Application log · institution custody"}</small></span></div>; })}</div>
+      <div className="transport-explainer"><span>{isWeilliptic ? "Payload-level protection" : "Transport-level protection"}</span><p>{isWeilliptic ? "Airflow, queues, orchestrators, tool gateways, retry stores, and telemetry can route the task without receiving the applicant data." : "The connection is encrypted, but each authorized hop terminates TLS and can read the message required to perform its task."}</p></div>
+    </section>
+
+    <div className="audit-layout"><section className="panel"><SectionTitle title={isWeilliptic ? "Signed execution receipts" : "Conventional execution logs"} kicker={isWeilliptic ? "Wallet identity · linked commitments · protected content" : "Service identity · correlation IDs · centralized retention"} action={<Pill tone={isWeilliptic ? "good" : "info"}>{isWeilliptic ? receipts.length > 0 ? "Chain verified" : "Evidence pending" : "SIEM captured"}</Pill>} /><div className="audit-table"><div className="audit-row audit-head"><span>Seq / time</span><span>Event</span><span>Actor</span><span>Safe effect</span><span>{isWeilliptic ? "Signed receipt" : "Log reference"}</span></div>{events.map((event, index) => { const receipt = receipts[receipts.length - 1 - index] ?? receipts[index]; return <div className="audit-row" key={`${event.receipt}-${index}`}><span><strong>#{108 - index}</strong><small>{event.time}</small></span><span><code>{event.kind}</code><Pill tone={event.tone}>{event.tone === "good" ? "passed" : "review"}</Pill></span><span><strong>{event.actor}</strong><small>{isWeilliptic ? receipt?.wallet_address ? `${receipt.wallet_address.slice(0, 16)}… verified` : "Wallet evidence pending" : "Service principal recorded"}</small></span><span><strong>{event.title}</strong><small>{event.detail}</small></span><span><code>{isWeilliptic ? receipt?.receipt_id ?? `wrcpt-pending-${index + 1}` : event.receipt.replace("rcpt", "log")}</code><small>{isWeilliptic ? receipt ? `Ed25519 · ${receipt.tcrypt?.envelope_id ?? "TCrypt envelope"}` : "Run replay to load signed evidence" : "Correlation ID · mutable under admin authority"}</small></span></div>; })}</div></section>
+      <aside className="audit-side"><section className="panel"><SectionTitle title="Version manifest" kicker={`Frozen for ${loan.id} · ${loan.loan.decisionVersion}`} /><Manifest label="Workflow" value="mortgage-conventional@1.5.0" /><Manifest label="Policy" value={loan.loan.policy} /><Manifest label="Product" value={loan.product} /><Manifest label="Pricing" value={`${loan.loan.rate} · ${loan.loan.apr} APR`} /><Manifest label="AUS adapter" value="agency-aus-adapter@3.4.2" /><Manifest label="Document models" value="document-suite@2026.07-approved" /><Manifest label="Rust tool build" value="apta-engine@demo.5" /></section><section className="panel tamper-panel"><SectionTitle title="Controlled audit challenge" kicker="Modify a copied historical event" /><div className="tamper-body"><p>Change the copied income result from <code>27083</code> to <code>29083</code>, then test whether this evidence set detects it intrinsically.</p><button onClick={() => setTamperTested(true)}>{tamperTested ? "Run again" : "Test modified copy"}</button>{tamperTested && <div className={isWeilliptic ? "tamper-detected" : "tamper-dependent"}><strong>{isWeilliptic ? "Verification failed at receipt #02" : "Copied log remains structurally valid"}</strong><span>{isWeilliptic ? "Content commitment and signature no longer match; every subsequent chain link is unverified." : "Detection depends on comparison with SIEM, WORM retention, database history, or another independent control."}</span></div>}</div></section><section className="panel guardrail-panel"><SectionTitle title="Authority guardrails" kicker="Unchanged in both deployments" /><Check label="Agent final disposition" value="Denied" /><Check label="Unversioned policy" value="Denied" /><Check label="Self-approval" value="Denied" /><Check label="Unsupported evidence claim" value="Denied" /></section></aside></div>
+  </div>;
 }
 
 function Manifest({ label, value }: { label: string; value: string }) { return <div className="manifest-row"><span>{label}</span><code>{value}</code></div>; }
