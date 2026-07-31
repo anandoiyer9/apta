@@ -28,7 +28,7 @@ const viewCopy: Record<View, { eyebrow: string; title: string; description: stri
   pipeline: { eyebrow: "Mortgage operations", title: "Loan pipeline", description: "Queues, deadlines, lock risk, conditions, and accountable owners across the active portfolio." },
   workspace: { eyebrow: "Decision workbench", title: "Loan workspace", description: "Application, evidence, calculations, collateral, pricing, and authority in one versioned case view." },
   workflow: { eyebrow: "Durable orchestration", title: "Workflow map", description: "Bounded specialists run concurrently; deterministic Rust code applies every material effect." },
-  comparison: { eyebrow: "Control evidence", title: "Baseline vs. Weilliptic", description: "Run the same mortgage workflow and compare what each control plane can independently prove." },
+  comparison: { eyebrow: "Executive control comparison", title: "Same agents. Different proof.", description: "The left lane reflects how regulated agents are commonly deployed today. The right lane adds Weilliptic receipts and TCrypt without changing the decision logic." },
   evidence: { eyebrow: "Evidence lineage", title: "Evidence graph", description: "Trace each material fact from source location through transformations to its decision use." },
   approvals: { eyebrow: "Human authority", title: "Approval center", description: "Review the current decision snapshot, unresolved warnings, evidence, and separation-of-duties result." },
   compliance: { eyebrow: "Control calendar", title: "Compliance & delivery", description: "Disclosure clocks, changed circumstances, valuation delivery, QC, HMDA, and investor readiness." },
@@ -80,7 +80,7 @@ function SectionTitle({ title, kicker, action }: { title: string; kicker?: strin
 }
 
 export default function Home() {
-  const [view, setView] = useState<View>("workspace");
+  const [view, setView] = useState<View>("comparison");
   const [selectedLoan, setSelectedLoan] = useState("APT-10428");
   const [selectedEvidence, setSelectedEvidence] = useState("EV-102");
   const [running, setRunning] = useState(false);
@@ -197,7 +197,7 @@ export default function Home() {
       setComparisonStep(index);
     }
     setComparisonRunning(false);
-    setToast("Receipt comparison complete · six trust boundaries verified");
+    setToast("Evidence comparison complete · regulator-ready proof packet assembled");
   };
 
   const activeCount = useMemo(() => completedAgents.length, [completedAgents]);
@@ -365,53 +365,80 @@ function Workflow({ loan, running, completed, events, activeCount }: { loan: Loa
 
 const comparisonStages = [
   {
-    title: "Application snapshot",
-    baseline: "Versioned case row and local event hash",
-    baselineProof: "Shows which application version the bank processed",
-    weilliptic: "Content commitment signed by a workload wallet",
-    weillipticProof: "Proves signer identity and detects changed content",
-    artifact: "Agent Trace receipt",
+    title: "Agent identity & invocation",
+    agents: "Intake · Consent · Document",
+    baseline: "Service accounts, IAM roles, correlation IDs, and SIEM events",
+    baselineProof: "Strong operational controls, but attribution must be reconstructed across systems administered by the institution.",
+    baselineStack: ["IAM", "API gateway", "SIEM"],
+    weilliptic: "Every agent action is signed by its wallet-bound identity",
+    weillipticProof: "The receipt proves which workload acted, what it committed to, and when—without relying on one log custodian.",
+    weillipticStack: ["Agent wallet", "Signature", "Receipt"],
+    artifact: "Identity proof",
   },
   {
-    title: "Specialist fan-out",
-    baseline: "Typed Rust request and response events",
-    baselineProof: "Reconstructs bounded agent effects inside Apta",
-    weilliptic: "Each handoff extends a linked receipt chain",
-    weillipticProof: "Makes missing, reordered, or substituted handoffs evident",
-    artifact: "Receipt chain",
+    title: "PII & document access",
+    agents: "Credit · Income · Assets",
+    baseline: "TLS in transit, KMS at rest, tokenization, RBAC, and DLP",
+    baselineProof: "PII can be protected well, yet proving the exact private input used later usually requires privileged database and access-log correlation.",
+    baselineStack: ["TLS", "KMS", "RBAC / DLP"],
+    weilliptic: "Restricted inputs are sealed through the TCrypt protection boundary",
+    weillipticProof: "The public receipt carries only a commitment; an authorized reveal can verify the private payload without placing PII in the audit trail.",
+    weillipticStack: ["TCrypt", "Commitment", "Selective reveal"],
+    artifact: "PII proof",
   },
   {
-    title: "Restricted evidence",
-    baseline: "PII and document bodies excluded from browser telemetry",
-    baselineProof: "Reduces exposure but cannot prove protected content later",
-    weilliptic: "Restricted facts sealed behind the TCrypt adapter boundary",
-    weillipticProof: "Authenticated reveal verifies the committed private payload",
-    artifact: "TCrypt envelope",
+    title: "Multi-agent handoffs",
+    agents: "Fraud · Collateral · Title",
+    baseline: "Typed API messages, application logs, queues, and trace IDs",
+    baselineProof: "Operations can replay the workflow, but an auditor assembles the chain from multiple mutable stores and vendor-specific formats.",
+    baselineStack: ["API logs", "Queue", "Trace ID"],
+    weilliptic: "Every handoff extends a content-linked receipt chain",
+    weillipticProof: "Missing, reordered, replayed, or substituted actions become cryptographically evident across agent and vendor boundaries.",
+    weillipticStack: ["Linked receipts", "Sequence", "Replay proof"],
+    artifact: "Trace proof",
   },
   {
     title: "Decision assembly",
-    baseline: "Policy, AUS, evidence, pricing, and workflow versions pinned",
-    baselineProof: "Supports deterministic replay in the bank environment",
-    weilliptic: "Version manifest included in the signed content commitment",
-    weillipticProof: "Binds the result to the exact control inputs",
-    artifact: "Signed manifest",
+    agents: "Policy · Pricing · Agency AUS",
+    baseline: "Policy, evidence, pricing, model, and AUS versions pinned in the LOS",
+    baselineProof: "Deterministic replay is possible while the source systems, retention controls, and version registry remain available and trusted.",
+    baselineStack: ["LOS row", "Model registry", "WORM archive"],
+    weilliptic: "The complete decision manifest is bound into a signed receipt",
+    weillipticProof: "Any later change to policy, evidence, model, pricing, AUS result, or decision package breaks verification.",
+    weillipticStack: ["Manifest", "Content hash", "Signature"],
+    artifact: "Decision proof",
   },
   {
     title: "Human authority",
-    baseline: "Approval record blocks the workflow until a reviewer acts",
-    baselineProof: "Enforces role, rationale, version, and separation of duties",
-    weilliptic: "Cerebrum context enters Pending at the underwriting checkpoint",
-    weillipticProof: "Preserves durable pause state for an authorized resume",
-    artifact: "StepAgent context",
+    agents: "Underwriter · Compliance",
+    baseline: "SSO session, approval table, entitlement check, and reviewer rationale",
+    baselineProof: "The control is enforceable, but proving the exact package approved means joining identity, workflow, evidence, and approval records.",
+    baselineStack: ["SSO", "Approval DB", "Entitlement"],
+    weilliptic: "The workflow pauses durably and binds the human action to the package",
+    weillipticProof: "The approval receipt connects reviewer identity, authority, rationale, decision version, and resume transition in one proof chain.",
+    weillipticStack: ["Pending state", "Human receipt", "Resume"],
+    artifact: "Authority proof",
   },
   {
-    title: "Independent anchor",
-    baseline: "Application-local commitments remain in the bank audit store",
-    baselineProof: "Strong internal evidence under bank custody",
-    weilliptic: "Final chain commitment prepared for WeilChain submission",
-    weillipticProof: "Adds independently verifiable anchoring after submission",
-    artifact: "Anchor request",
+    title: "Examination & dispute",
+    agents: "Audit · QC · Delivery",
+    baseline: "Teams export logs, tickets, snapshots, access reports, and attestations",
+    baselineProof: "A defensible package can be produced, but collection is slow, institution-custodied, schema-dependent, and difficult to verify independently.",
+    baselineStack: ["Log export", "Tickets", "Attestation"],
+    weilliptic: "A portable evidence packet verifies locally and can be independently anchored",
+    weillipticProof: "Examiners can verify identity, integrity, order, private-input commitment, and human authority without production-system access.",
+    weillipticStack: ["Verifier", "Evidence packet", "Anchor"],
+    artifact: "Audit proof",
   },
+];
+
+const evidenceOutcomes = [
+  ["Agentic governance", "Policies + runtime logs", "Every material action signed and attributable"],
+  ["PII protection", "Encrypted + access controlled", "Protected + committed + selectively revealable"],
+  ["Auditability", "Cross-system reconstruction", "One linked, machine-verifiable evidence chain"],
+  ["Non-repudiation", "Depends on custodian controls", "Wallet signature + content commitment + anchor"],
+  ["Compliance evidence", "Periodic collection and sampling", "Continuous evidence generated with execution"],
+  ["Future-proofing", "Vendor-specific schemas", "Portable proof across agents, models, and vendors"],
 ];
 
 function ReceiptComparison({ loan, running, completed, payload, onRun }: { loan: LoanCase; running: boolean; completed: number; payload: ReceiptComparisonPayload | null; onRun: () => void }) {
@@ -424,28 +451,38 @@ function ReceiptComparison({ loan, running, completed, payload, onRun }: { loan:
 
   return <div className="comparison-layout">
     <section className="panel comparison-hero">
-      <div><span>Same application · same deterministic decision path</span><h2>{loan.id} control-evidence run</h2><p>The business outcome is intentionally identical. The right lane adds portable proof around each material handoff; it does not give an agent lending authority.</p></div>
-      <div className="comparison-run-card"><small>Comparison state</small><strong>{running ? `Verifying boundary ${Math.min(completed + 1, 6)} of 6` : "Ready for review"}</strong><span>{receiptCount} receipt commitments · human gate retained</span><button className="primary-button" onClick={onRun} disabled={running}>{running ? "Running…" : "Run both lanes"}</button></div>
+      <div><span>Regulated mortgage agents · controlled comparison</span><h2>Same agents. Same decision. Different proof.</h2><p>Both lanes process {loan.id} with the same nine specialists, Rust controls, policy snapshot, agency AUS result, and human underwriting gate. Only the evidence architecture changes.</p><div className="unchanged-strip"><span>Decision logic unchanged</span><span>Human authority unchanged</span><span>PII stays private</span></div></div>
+      <div className="comparison-run-card"><small>Evidence run</small><strong>{running ? `Comparing control ${Math.min(completed + 1, 6)} of 6` : "Ready for the examiner"}</strong><span>{receiptCount} material events · 9 agents · 1 human gate</span><button className="primary-button" onClick={onRun} disabled={running}>{running ? "Building proof packet…" : "Run the comparison"}</button></div>
+    </section>
+
+    <section className="panel comparison-agent-strip">
+      <div><span>Identical regulated-agent constellation</span><strong>Nine bounded agents run in both lanes</strong><small>No agent can approve, decline, price, waive conditions, or create adverse-action reasons.</small></div>
+      <div className="agent-cast">{agents.map((agent, index) => <span key={agent.name} className={completed > Math.min(index, 5) ? "verified" : ""}><b>{String(index + 1).padStart(2, "0")}</b>{agent.name.replace(" agent", "")}</span>)}</div>
     </section>
 
     <section className="panel compare-board">
-      <div className="compare-lane-head baseline"><div><span>Current architecture</span><h2>Apta baseline</h2><p>Versioned PostgreSQL events, evidence lineage, deterministic controls, and accountable human approvals.</p></div><Pill tone="info">Main branch</Pill></div>
-      <div className="compare-lane-head weilliptic"><div><span>Verifiable architecture</span><h2>Apta + Weilliptic</h2><p>Baseline controls plus Agent Trace receipts, TCrypt protection, Cerebrum pause state, and WeilChain anchoring.</p></div><Pill tone="good">Weilliptic branch</Pill></div>
+      <div className="compare-lane-head baseline"><div><span>Left · Current state</span><h2>Production pattern today</h2><p>Credible regulated deployment using IAM, KMS, TLS, databases, SIEM, WORM retention, and human approvals—without Weilliptic receipts or TCrypt.</p><div className="lane-posture"><b>Control posture</b><strong>Compliant controls can exist</strong><small>Proof remains fragmented and custodian-dependent</small></div></div><Pill tone="info">No Weilliptic</Pill></div>
+      <div className="compare-lane-head weilliptic"><div><span>Right · Proof-native state</span><h2>Production with Weilliptic</h2><p>The identical production stack and agents, augmented with wallet-bound receipts, TCrypt-protected evidence, durable approval state, and independent anchoring.</p><div className="lane-posture"><b>Evidence posture</b><strong>Controls generate proof as they run</strong><small>Portable, cryptographic, independently verifiable</small></div></div><Pill tone="good">Receipts + TCrypt</Pill></div>
       {comparisonStages.map((stage, index) => {
         const active = running && completed === index;
         const done = completed > index;
         return <div className={`compare-stage-row ${active ? "active" : ""} ${done ? "done" : ""}`} key={stage.title}>
-          <div className="compare-stage baseline-stage"><div className="stage-number">{String(index + 1).padStart(2, "0")}</div><div><span>{stage.title}</span><strong>{stage.baseline}</strong><p>{stage.baselineProof}</p><code>{index === 0 ? loan.loan.decisionVersion : index === 3 ? loan.loan.manifest : `event-${108 + index}`}</code></div></div>
+          <div className="compare-stage baseline-stage"><div className="stage-number">{String(index + 1).padStart(2, "0")}</div><div><span>{stage.title} · {stage.agents}</span><strong>{stage.baseline}</strong><div className="control-chips">{stage.baselineStack.map((item) => <i key={item}>{item}</i>)}</div><p><b>Evidence gap:</b> {stage.baselineProof}</p><code>{index === 0 ? "svc-agent-credit-prod · trace 7f19" : index === 3 ? loan.loan.manifest : `corr-${loan.id.toLowerCase()}-${108 + index}`}</code></div></div>
           <div className="proof-bridge"><span>{done ? "✓" : active ? "•••" : "→"}</span><small>{stage.artifact}</small></div>
-          <div className="compare-stage weilliptic-stage"><div className="stage-number">{String(index + 1).padStart(2, "0")}</div><div><span>{stage.title}</span><strong>{stage.weilliptic}</strong><p>{stage.weillipticProof}</p><code>{index === 0 ? shortWallet : index === 2 ? latest?.tcrypt?.envelope_id ?? "tcrypt-7e5cf29a42c0b2de" : index === 4 ? "RunStatus::Pending" : index === 5 ? anchorSubmitted ? "AnchorState::Anchored" : "ReadyForWeilChain" : shortCommitment}</code></div><Pill tone={index === 5 && !anchorSubmitted ? "warn" : done ? "good" : "neutral"}>{index === 5 && !anchorSubmitted ? "Ready" : done ? "Verified" : "Queued"}</Pill></div>
+          <div className="compare-stage weilliptic-stage"><div className="stage-number">{String(index + 1).padStart(2, "0")}</div><div><span>{stage.title} · {stage.agents}</span><strong>{stage.weilliptic}</strong><div className="control-chips proof-chips">{stage.weillipticStack.map((item) => <i key={item}>{item}</i>)}</div><p><b>Proof gained:</b> {stage.weillipticProof}</p><code>{index === 0 ? shortWallet : index === 1 ? latest?.tcrypt?.envelope_id ?? "tcrypt-7e5cf29a42c0b2de" : index === 4 ? "RunStatus::Pending · human_underwriting_authority" : index === 5 ? anchorSubmitted ? `Anchored · ${latest?.anchor?.transaction_hash}` : "ReadyForWeilChain · no hash asserted" : shortCommitment}</code></div><Pill tone={index === 5 && !anchorSubmitted ? "warn" : done ? "good" : "neutral"}>{index === 5 && !anchorSubmitted ? "Anchor ready" : done ? "Verified" : "Queued"}</Pill></div>
         </div>;
       })}
     </section>
 
+    <section className="panel outcome-matrix"><SectionTitle title="The Weilliptic difference" kicker="Control coverage is not replaced · evidence quality is upgraded" action={<Pill tone="good">6 proof dimensions</Pill>} /><div className="outcome-head"><span>Regulated concern</span><span>Production pattern today</span><span>Production with Weilliptic</span></div>{evidenceOutcomes.map(([dimension, before, after]) => <div className="outcome-row" key={dimension}><span>{dimension}</span><div><i>•</i><strong>{before}</strong></div><div><i>✓</i><strong>{after}</strong></div></div>)}</section>
+
     <div className="comparison-bottom">
-      <section className="panel proof-panel"><SectionTitle title="Receipt inspection" kicker="Latest signed workflow artifact" action={<Pill tone="good">Signature valid</Pill>} /><div className="proof-grid"><Manifest label="Receipt" value={latest?.receipt_id ?? "wrcpt-72e18b8d4c31f2a90a4d"} /><Manifest label="Wallet" value={shortWallet} /><Manifest label="Commitment" value={shortCommitment} /><Manifest label="TCrypt" value={`${latest?.tcrypt?.algorithm ?? "XChaCha20-Poly1305"} · reveal verified`} /><Manifest label="Cerebrum" value={`${latest?.cerebrum?.run_status ?? "Pending"} · human_underwriting_authority`} /><Manifest label="WeilChain" value={anchorSubmitted ? `Anchored · ${latest?.anchor?.transaction_hash}` : "Ready for submission · no transaction hash asserted"} /></div></section>
-      <section className="panel difference-panel"><SectionTitle title="What materially changes" kicker="Control-owner interpretation" /><div className="difference-list"><div><span>Signer attribution</span><strong>Recorded identity → cryptographically verifiable wallet signature</strong></div><div><span>Private payload</span><strong>Omitted from telemetry → sealed and reveal-verifiable</strong></div><div><span>Human pause</span><strong>Database state → portable durable execution context</strong></div><div><span>Audit custody</span><strong>Bank-local evidence → independently anchorable commitment</strong></div></div><div className="sandbox-note"><span>Integration sandbox</span><p>The Rust branch exercises real authenticated encryption, signatures, chain links, and the documented receipt/Cerebrum contract shape. Network submission remains disabled until official TCrypt bindings and live contract configuration are supplied.</p></div></section>
+      <section className="panel examiner-panel"><SectionTitle title="Four questions from an examiner" kicker="Time-to-answer becomes time-to-verify" /><div className="examiner-grid"><div><span>01</span><strong>Which agent acted?</strong><small>Today: correlate IAM + logs</small><b>Weilliptic: verify wallet signature</b></div><div><span>02</span><strong>What exact data was used?</strong><small>Today: reconstruct snapshots</small><b>Weilliptic: verify TCrypt commitment</b></div><div><span>03</span><strong>Was anything altered?</strong><small>Today: trust retention controls</small><b>Weilliptic: recompute linked receipts</b></div><div><span>04</span><strong>Who authorized the outcome?</strong><small>Today: join SSO + approval records</small><b>Weilliptic: verify human receipt</b></div></div></section>
+      <section className="panel proof-panel"><SectionTitle title="Portable evidence packet" kicker="Latest verifiable workflow artifact" action={<Pill tone="good">Signature valid</Pill>} /><div className="proof-grid"><Manifest label="Receipt" value={latest?.receipt_id ?? "wrcpt-72e18b8d4c31f2a90a4d"} /><Manifest label="Agent wallet" value={shortWallet} /><Manifest label="Content commitment" value={shortCommitment} /><Manifest label="TCrypt protection" value={`${latest?.tcrypt?.algorithm ?? "XChaCha20-Poly1305"} · reveal verified`} /><Manifest label="Human checkpoint" value={`${latest?.cerebrum?.run_status ?? "Pending"} · underwriter authority`} /><Manifest label="Independent anchor" value={anchorSubmitted ? `Anchored · ${latest?.anchor?.transaction_hash}` : "Ready for submission · no transaction hash asserted"} /></div><div className="compliance-boundary"><strong>Compliance evidence, continuously generated</strong><p>Weilliptic strengthens attribution, integrity, privacy evidence, and audit portability. Legal and regulatory compliance still depends on the institution&apos;s policies, controls, validation, and accountable people.</p></div></section>
     </div>
+
+    <section className="value-close"><div><span>Agentic</span><strong>Every material action attributable</strong></div><div><span>PII</span><strong>Private payloads stay protected</strong></div><div><span>Audit</span><strong>Evidence verifies without system access</strong></div><div><span>Compliance</span><strong>Proof generated with execution</strong></div><div><span>Future</span><strong>Portable across models and vendors</strong></div></section>
+    <p className="integration-footnote">Demo integration: local cryptographic verification is active. WeilChain submission remains disabled until live wallet, contract, and authoritative TCrypt configuration are supplied.</p>
   </div>;
 }
 

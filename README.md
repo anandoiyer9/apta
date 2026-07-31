@@ -134,6 +134,8 @@ The key design documents are [core demo](docs/core-demo.md), [mortgage workflow]
 
 Use [branch comparison](docs/branch-comparison.md) to run `main` and `weilliptic` together. The [Weilliptic integration notes](docs/weilliptic-integration.md) distinguish implemented cryptographic proof from the live SDK and chain-submission boundary.
 
+For a concise bank, regulator, or model-risk presentation, use the [three-minute executive demo script](docs/executive-demo-script.md).
+
 The repository and Rust package identifiers retain the original `rina-nirnaya` / `rina-*` names to preserve history and avoid a disruptive package migration. Apta is the product/display identity.
 
 ## Security stance

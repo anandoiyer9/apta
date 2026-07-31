@@ -34,11 +34,13 @@ test("server-renders the mortgage operations workbench", async () => {
   assert.match(html, /<title>Apta — Mortgage Operations Control Plane<\/title>/i);
   assert.match(html, /Mortgage operations/);
   assert.match(html, /Portfolio provenance: synthetic/i);
-  assert.match(html, /Meera Shah/);
-  assert.match(html, /San Francisco/);
-  assert.match(html, /Approve with conditions/);
-  assert.match(html, /Human underwriting review required/);
+  assert.match(html, /APT-10428/);
+  assert.match(html, /Nine bounded agents run in both lanes/);
   assert.match(html, /Trust comparison/);
+  assert.match(html, /Same agents\. Same decision\. Different proof\./);
+  assert.match(html, /Production pattern today/);
+  assert.match(html, /Production with Weilliptic/);
+  assert.match(html, /Four questions from an examiner/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/i);
 });
 
@@ -53,10 +55,12 @@ test("removes starter assets and keeps the core demo non-voice", async () => {
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
   assert.match(page, /Approval center/);
   assert.match(page, /Evidence graph/);
-  assert.match(page, /Baseline vs\. Weilliptic/);
-  assert.match(page, /TCrypt envelope/);
-  assert.match(page, /Cerebrum context enters Pending/);
+  assert.match(page, /Same agents\. Different proof\./);
+  assert.match(page, /TCrypt protection boundary/);
+  assert.match(page, /RunStatus::Pending/);
   assert.match(page, /no transaction hash asserted/i);
+  assert.match(page, /continuous evidence generated with execution/i);
+  assert.match(page, /Legal and regulatory compliance still depends/i);
   assert.match(page, /No specialist can approve/);
   assert.doesNotMatch(page, /microphone|speech-to-text|text-to-speech|voice agent/i);
   assert.match(css, /--navy-950/);
