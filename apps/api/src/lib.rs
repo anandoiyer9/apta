@@ -44,14 +44,7 @@ pub fn app(engine: Arc<LoanEngine>, persistence_mode: &'static str) -> Router {
         persistence_mode,
     };
     let cors = CorsLayer::new()
-        .allow_origin([
-            "http://localhost:3000"
-                .parse::<HeaderValue>()
-                .expect("origin"),
-            "http://localhost:3001"
-                .parse::<HeaderValue>()
-                .expect("origin"),
-        ])
+        .allow_origin(allowed_browser_origins())
         .allow_headers(tower_http::cors::Any)
         .allow_methods([Method::GET, Method::POST]);
 
@@ -71,6 +64,34 @@ pub fn app(engine: Arc<LoanEngine>, persistence_mode: &'static str) -> Router {
         .with_state(state)
         .layer(cors)
         .layer(TraceLayer::new_for_http())
+}
+
+fn allowed_browser_origins() -> Vec<HeaderValue> {
+    const DEFAULT_ORIGINS: &[&str] = &[
+        "http://localhost:3000",
+        "http://localhost:3001",
+        "http://localhost:4310",
+        "http://localhost:4311",
+    ];
+    let configured = std::env::var("APP_CORS_ORIGINS").ok();
+    let parsed = configured
+        .as_deref()
+        .map(|origins| {
+            origins
+                .split(',')
+                .filter_map(|origin| origin.trim().parse::<HeaderValue>().ok())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    if parsed.is_empty() {
+        DEFAULT_ORIGINS
+            .iter()
+            .map(|origin| origin.parse::<HeaderValue>().expect("valid default origin"))
+            .collect()
+    } else {
+        parsed
+    }
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {

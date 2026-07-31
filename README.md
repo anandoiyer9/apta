@@ -65,6 +65,14 @@ npm run dev
 
 Open the local URL printed by the web development server. The workbench reports whether it reached the Rust API at `http://127.0.0.1:8080`; it retains a client-side scripted replay if the API is unavailable.
 
+If the default ports are occupied, run the API and UI on a dedicated pair:
+
+```bash
+APP_BIND=127.0.0.1:8310 APP_CORS_ORIGINS=http://localhost:4310 cargo run -p rina-api
+cd web
+NEXT_PUBLIC_RINA_API_BASE=http://127.0.0.1:8310 npm run dev -- --port 4310
+```
+
 Alternatively, with Docker available:
 
 ```bash
