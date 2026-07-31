@@ -11,12 +11,12 @@ export async function generateMetadata(): Promise<Metadata> {
   const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "localhost:3000";
   const protocol = requestHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
   const imageUrl = `${protocol}://${host}/og.png`;
-  const title = "Rina Nirnaya — Mortgage Control Plane";
-  const description = "An explainable, human-governed mortgage loan-manufacturing control plane built with Rust.";
+  const title = "Apta — Mortgage Operations Control Plane";
+  const description = "A Rust-first, human-governed mortgage operations workbench with bounded agents, evidence lineage, and accountable approval gates.";
   return {
     title,
     description,
-    openGraph: { title, description, type: "website", images: [{ url: imageUrl, width: 1744, height: 909, alt: "Rina Nirnaya mortgage workflow and human approval gate" }] },
+    openGraph: { title, description, type: "website", images: [{ url: imageUrl, width: 1731, height: 909, alt: "Apta mortgage operations workflow and human approval gate" }] },
     twitter: { card: "summary_large_image", title, description, images: [imageUrl] },
   };
 }

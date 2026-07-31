@@ -319,13 +319,25 @@ pub struct LoanRequest {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PropertyProfile {
     pub address_masked: String,
+    pub market: String,
+    pub county: String,
+    pub postal_code_masked: String,
     pub property_type: String,
     pub units: u8,
+    pub bedrooms: u8,
+    pub bathrooms_tenths: u8,
+    pub living_area_sq_ft: u32,
+    pub year_built: u16,
+    pub monthly_hoa_cents: i64,
     pub appraised_value_cents: i64,
     pub original_expected_value_cents: i64,
     pub flood_zone: String,
     pub title_status: String,
     pub insurance_status: String,
+    pub market_reference: String,
+    pub market_median_sale_price_cents: i64,
+    pub market_price_per_sq_ft_cents: i64,
+    pub market_reference_as_of: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

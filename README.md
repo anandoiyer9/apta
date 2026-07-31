@@ -1,8 +1,8 @@
-# Rina Nirnaya
+# Apta Mortgage Operations
 
-**Rina Nirnaya** (Sanskrit: *ṛṇa*, loan/debt; *nirṇaya*, decision) is a Rust-first, explainable mortgage loan-manufacturing control plane. It demonstrates how bounded AI specialists, deterministic policy and calculation services, an approved agency AUS, and accountable humans can cooperate without turning a language model into a lender.
+**Apta** is a Rust-first, explainable mortgage loan-manufacturing control plane. The name is derived from Sanskrit *āpta*—trusted, reliable, or authoritative—while reading as a compact enterprise product name. It demonstrates how bounded AI specialists, deterministic policy and calculation services, approved agency AUS integrations, and accountable humans can cooperate without turning a language model into a lender.
 
-The included banker-facing demo follows one deliberately narrow lane: **retail conventional conforming purchase, primary residence, one-unit property, first lien, 30-year fixed, Fannie Mae Desktop Underwriter**. Every applicant, document, vendor response, identifier, and decision is synthetic.
+The banker-facing demo follows **retail conventional purchase** cases across conforming, high-balance, condominium, closing, and post-close lanes. Its six cases are calibrated to current San Francisco, San Jose, Dallas, Miami, Tampa, and Brooklyn market aggregates. Every applicant, address, document, bureau response, identifier, and decision remains synthetic.
 
 > This is a reference implementation and demonstration—not a production LOS, lender policy, credit decision, compliance conclusion, or legal advice. Production deployment requires bank Credit Risk, Compliance, Fair Lending, Legal, Information Security, Model Risk Management, third-party risk, and independent validation.
 
@@ -73,8 +73,8 @@ docker compose up --build
 ## Demonstration script
 
 1. Start in **Loan pipeline** and call out real operational signals: owner, stage, condition count, approvals, compliance SLA, and lock exposure.
-2. Open synthetic loan `RN-10428`. Its appraisal came in at `$768,000` rather than `$800,000`, changing LTV from `80.0%` to `83.3%` and creating a mortgage-insurance condition.
-3. Show that only 11 months of bonus history are supported. Approved income policy excludes the bonus, changes monthly qualifying income, and recalculates DTI from `38.1%` to `42.7%`.
+2. Open synthetic high-balance loan `APT-10428`. Its San Francisco purchase is `$1,580,000`; a `$1,520,000` appraisal changes LTV from `72.5%` to `75.3%` and creates a collateral-variance review.
+3. Show that only 17 months of restricted-stock vesting history are supported. Approved income policy excludes the RSU income, changes monthly qualifying income from `$31,250` to `$27,083`, and recalculates DTI from `35.4%` to `40.8%`.
 4. Open **Evidence graph** and trace both facts to a precise document/provider location, typed field, transformation, policy, and downstream consumers.
 5. Select **Run controlled replay**. Independent specialists execute concurrently, Rust applies effects, the previous DU/decision snapshot is invalidated, and the current package stops at a human gate.
 6. In **Approval center**, review actual factors, unresolved warnings, policy/AUS/evidence versions, authority, and separation-of-duties checks. Return, escalate, or authorize conditional approval with a required rationale.
@@ -118,6 +118,8 @@ npm run lint
 ```
 
 The key design documents are [core demo](docs/core-demo.md), [mortgage workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), and [Charaka lineage](docs/charaka-lineage.md).
+
+The repository and Rust package identifiers retain the original `rina-nirnaya` / `rina-*` names to preserve history and avoid a disruptive package migration. Apta is the product/display identity.
 
 ## Security stance
 

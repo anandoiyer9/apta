@@ -177,8 +177,9 @@ impl LoanEngine {
         Ok(PortfolioView {
             generated_at: Utc::now().to_rfc3339(),
             synthetic_data: true,
-            institution: "Rina Demonstration Bank".into(),
-            lane: "Retail · Conventional conforming purchase · Primary residence · 1 unit".into(),
+            institution: "U.S. Retail Mortgage · UAT-3".into(),
+            lane: "Retail conventional purchase · conforming + high-balance · national portfolio"
+                .into(),
             metrics: PortfolioMetrics {
                 active_pipeline: summaries
                     .iter()
@@ -569,13 +570,13 @@ fn scripted_agents() -> Vec<Arc<dyn Agent>> {
         scripted(
             AgentKind::Collateral,
             64,
-            "Appraisal, title, flood, and insurance findings are linked; MI remains open.",
+            "Appraisal, title, flood, and insurance findings are linked; collateral review remains open.",
             ApprovalRequirement::Underwriter,
         ),
         scripted(
             AgentKind::ProductEligibility,
             18,
-            "Product and bank-overlay rules pass subject to MI and current DU findings.",
+            "Product and bank-overlay rules pass subject to collateral review and current DU findings.",
             ApprovalRequirement::None,
         ),
         scripted(

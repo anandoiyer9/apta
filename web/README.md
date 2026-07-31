@@ -1,4 +1,4 @@
-# Rina Nirnaya workbench
+# Apta mortgage operations workbench
 
 The workbench is the non-voice operating surface for the Rust mortgage control plane. It includes the pipeline, case workspace, workflow map, evidence lineage, approval center, compliance/delivery console, and redacted event wire.
 

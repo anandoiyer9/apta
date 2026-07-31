@@ -14,7 +14,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = rina_api::app(engine, persistence_mode);
     let bind = std::env::var("APP_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let listener = TcpListener::bind(&bind).await?;
-    tracing::info!(%bind, "Rina Nirnaya mortgage control plane listening");
+    tracing::info!(%bind, "Apta mortgage operations control plane listening");
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;

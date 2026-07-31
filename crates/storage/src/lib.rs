@@ -209,7 +209,7 @@ pub fn synthetic_cases() -> Vec<ApplicationDetail> {
     let variants = [
         (
             "app_demo_002",
-            "RN-10431",
+            "APT-10431",
             "Daniel Kim",
             WorkflowStage::ClearToClose,
             "Clear to close",
@@ -222,7 +222,7 @@ pub fn synthetic_cases() -> Vec<ApplicationDetail> {
         ),
         (
             "app_demo_003",
-            "RN-10419",
+            "APT-10419",
             "Avery Morgan",
             WorkflowStage::Verification,
             "Processing",
@@ -235,7 +235,7 @@ pub fn synthetic_cases() -> Vec<ApplicationDetail> {
         ),
         (
             "app_demo_004",
-            "RN-10436",
+            "APT-10436",
             "Priya Nair",
             WorkflowStage::Disclosures,
             "Disclosures",
@@ -248,7 +248,7 @@ pub fn synthetic_cases() -> Vec<ApplicationDetail> {
         ),
         (
             "app_demo_005",
-            "RN-10407",
+            "APT-10407",
             "Jordan Lee",
             WorkflowStage::PostCloseQc,
             "Post-close QC",
@@ -261,7 +261,7 @@ pub fn synthetic_cases() -> Vec<ApplicationDetail> {
         ),
         (
             "app_demo_006",
-            "RN-10439",
+            "APT-10439",
             "Elena Garcia",
             WorkflowStage::Underwriting,
             "Underwriting",
@@ -303,10 +303,441 @@ pub fn synthetic_cases() -> Vec<ApplicationDetail> {
         case.borrower.display_name = name.into();
         case.borrower.applicant_ref = format!("borrower_{id}");
         case.loan.amount_cents = amount;
+        apply_market_profile(&mut case, id);
         case.synthetic_data = true;
         cases.push(case);
     }
     cases
+}
+
+fn apply_market_profile(case: &mut ApplicationDetail, id: &str) {
+    let loan_number = case.summary.loan_number.clone();
+    for document in &mut case.documents {
+        document.id = format!("{}_{}", id, document.id);
+        document.filename = document
+            .filename
+            .replace("RN10428", &loan_number.replace('-', ""))
+            .replace("10428", loan_number.trim_start_matches("APT-"));
+        document.sha256_short =
+            format!("{}…{}", &id[id.len().saturating_sub(3)..], document.version);
+    }
+    case.aus.casefile_id = format!("AUS-SYN-{}", loan_number.trim_start_matches("APT-"));
+    case.versions.evidence_manifest_sha256_short = format!(
+        "{}…{}",
+        &id[..8],
+        &loan_number[loan_number.len().saturating_sub(3)..]
+    );
+
+    match id {
+        "app_demo_002" => {
+            case.summary.team = "Central Retail · Pod 2".into();
+            case.summary.product = "Conventional conforming 30-year fixed".into();
+            case.borrower.ssn_masked = "•••-••-1037".into();
+            case.borrower.fico = 764;
+            case.borrower.employment = "Salaried · 4 years 8 months".into();
+            case.loan.product = "Conventional conforming · 30-year fixed".into();
+            case.loan.purchase_price_cents = 65_500_000;
+            case.loan.down_payment_cents = 14_000_000;
+            case.loan.rate_basis_points = 638;
+            case.loan.agency = "Freddie Mac · Loan Product Advisor".into();
+            case.property = market_property(
+                "61•• Palo Verde Dr · Dallas, TX 752••",
+                "Dallas, TX",
+                "Dallas County",
+                "752••",
+                "Single-family detached",
+                4,
+                30,
+                2_642,
+                2017,
+                0,
+                66_200_000,
+                65_500_000,
+                "Zone X · flood insurance not required",
+                "Clear · tax certificate received",
+                "Binder accepted · escrow established",
+                49_870_200,
+                24_500,
+            );
+            case.calculations = market_calculations(
+                "$13,920 / month",
+                "34.6%",
+                "78.6%",
+                "7.1 months",
+                "$96,410 eligible after close",
+            );
+            case.pricing = market_pricing("6.375%", "6.491%", "Aug 7, 2026 · 5:00 PM CT");
+            case.aus.system = "Loan Product Advisor".into();
+            case.aus.recommendation = "Accept · current".into();
+            case.aus.stale = false;
+            case.conditions.clear();
+            case.approvals.clear();
+            case.decision.summary =
+                "All approval conditions cleared; final closing package is ready for dual control."
+                    .into();
+        }
+        "app_demo_003" => {
+            case.summary.team = "Southeast Retail · Pod 7".into();
+            case.summary.amount_cents = 60_400_000;
+            case.summary.product = "Conventional condominium 30-year fixed".into();
+            case.borrower.ssn_masked = "•••-••-7744".into();
+            case.borrower.fico = 738;
+            case.borrower.employment = "Self-employed · 5 years 9 months".into();
+            case.loan.amount_cents = 60_400_000;
+            case.loan.product = "Conventional condominium · 30-year fixed".into();
+            case.loan.purchase_price_cents = 75_500_000;
+            case.loan.down_payment_cents = 15_100_000;
+            case.loan.rate_basis_points = 650;
+            case.property = market_property(
+                "29•• Biscayne Bay Dr · Miami, FL 331••",
+                "Miami, FL",
+                "Miami-Dade County",
+                "331••",
+                "High-rise condominium",
+                2,
+                20,
+                1_438,
+                2009,
+                128_400,
+                76_000_000,
+                75_500_000,
+                "Zone AE · master and contents coverage review",
+                "Assessment lien cleared",
+                "Wind and flood master policies in review",
+                65_211_000,
+                52_200,
+            );
+            case.calculations = market_calculations(
+                "$18,460 / month",
+                "43.1%",
+                "80.0%",
+                "9.6 months",
+                "$188,240 eligible after close",
+            );
+            case.pricing = market_pricing("6.500%", "6.662%", "Aug 19, 2026 · 5:00 PM ET");
+            case.aus.recommendation = "Approve/Eligible · subject to project review".into();
+            case.aus.stale = false;
+            case.conditions = vec![
+                market_condition(
+                    "PRJ-412",
+                    "Condominium project eligibility",
+                    ConditionTiming::PriorToApproval,
+                    "Condo desk",
+                    true,
+                ),
+                market_condition(
+                    "INS-330",
+                    "Master wind and flood coverage",
+                    ConditionTiming::PriorToApproval,
+                    "Insurance desk",
+                    false,
+                ),
+                market_condition(
+                    "STR-219",
+                    "Structural reserve study",
+                    ConditionTiming::PriorToApproval,
+                    "Condo desk",
+                    false,
+                ),
+            ];
+            case.approvals.clear();
+            case.decision.disposition = Disposition::SuspendForInformation;
+            case.decision.summary = "Borrower credit is supportable; project eligibility awaits condo, structural-reserve, and insurance review.".into();
+        }
+        "app_demo_004" => {
+            case.summary.team = "Northeast Retail · Pod 3".into();
+            case.summary.amount_cents = 97_500_000;
+            case.summary.product = "High-balance condominium 30-year fixed".into();
+            case.borrower.ssn_masked = "•••-••-9158".into();
+            case.borrower.fico = 752;
+            case.borrower.employment = "Salaried · 3 years 7 months".into();
+            case.loan.amount_cents = 97_500_000;
+            case.loan.product = "Conventional high-balance condominium · 30-year fixed".into();
+            case.loan.purchase_price_cents = 130_000_000;
+            case.loan.down_payment_cents = 32_500_000;
+            case.loan.rate_lock_status = "Floating".into();
+            case.loan.rate_lock_expires = "Not locked".into();
+            case.property = market_property(
+                "38•• Bergen Street · Brooklyn, NY 112••",
+                "Brooklyn, NY",
+                "Kings County",
+                "112••",
+                "Mid-rise condominium",
+                2,
+                20,
+                1_192,
+                2018,
+                103_600,
+                130_000_000,
+                130_000_000,
+                "Zone X · map determination ordered",
+                "Municipal search pending",
+                "Project policy not yet requested",
+                110_000_000,
+                81_300,
+            );
+            case.calculations = market_calculations(
+                "$24,750 / month",
+                "Pending",
+                "75.0%",
+                "Pending",
+                "$512,880 initially verified",
+            );
+            case.pricing = market_pricing("Float", "Pending", "Not locked");
+            case.aus.recommendation = "Not submitted · awaiting intent to proceed".into();
+            case.aus.stale = false;
+            case.conditions = vec![market_condition(
+                "DISC-101",
+                "Initial Loan Estimate",
+                ConditionTiming::PriorToApproval,
+                "Disclosure desk",
+                false,
+            )];
+            case.approvals.clear();
+            case.decision.disposition = Disposition::SuspendForInformation;
+            case.decision.summary = "The six-piece application trigger started the Loan Estimate delivery clock; credit decisioning is not active.".into();
+        }
+        "app_demo_005" => {
+            case.summary.team = "Southeast QC · Team 1".into();
+            case.borrower.ssn_masked = "•••-••-6612".into();
+            case.borrower.fico = 726;
+            case.borrower.employment = "Salaried · 7 years 1 month".into();
+            case.loan.purchase_price_cents = 73_000_000;
+            case.loan.down_payment_cents = 14_600_000;
+            case.loan.rate_basis_points = 663;
+            case.loan.agency = "Freddie Mac · Loan Product Advisor".into();
+            case.property = market_property(
+                "14•• Bayshore Vista · Tampa, FL 336••",
+                "Tampa, FL",
+                "Hillsborough County",
+                "336••",
+                "Single-family detached",
+                4,
+                30,
+                2_718,
+                2008,
+                0,
+                73_800_000,
+                73_000_000,
+                "Zone AE · flood policy active",
+                "Final policy pending",
+                "Homeowners and flood coverage active",
+                44_258_500,
+                27_200,
+            );
+            case.calculations = market_calculations(
+                "$15,680 / month",
+                "37.8%",
+                "80.0%",
+                "6.8 months",
+                "$124,220 eligible after close",
+            );
+            case.pricing = market_pricing("6.625%", "6.779%", "Funded Jul 25, 2026");
+            case.aus.system = "Loan Product Advisor".into();
+            case.aus.recommendation = "Accept · final feedback archived".into();
+            case.aus.stale = false;
+            case.conditions = vec![market_condition(
+                "QC-641",
+                "Correct UCD fee mapping",
+                ConditionTiming::PostClose,
+                "Delivery desk",
+                false,
+            )];
+            case.decision.summary = "Credit remains approved and funded; delivery is blocked by a UCD fee mapping error.".into();
+        }
+        "app_demo_006" => {
+            case.summary.team = "West Retail · Pod 4".into();
+            case.summary.amount_cents = 99_500_000;
+            case.summary.product = "Conventional high-balance 30-year fixed".into();
+            case.borrower.ssn_masked = "•••-••-3049".into();
+            case.borrower.fico = 792;
+            case.borrower.employment = "Salaried · 8 years 3 months".into();
+            case.loan.amount_cents = 99_500_000;
+            case.loan.product = "Conventional high-balance · 30-year fixed".into();
+            case.loan.purchase_price_cents = 134_000_000;
+            case.loan.down_payment_cents = 34_500_000;
+            case.loan.rate_basis_points = 625;
+            case.property = market_property(
+                "8•• Orchard Crest Ave · San Jose, CA 951••",
+                "San Jose, CA",
+                "Santa Clara County",
+                "951••",
+                "Townhome · planned unit development",
+                3,
+                25,
+                1_612,
+                2016,
+                42_800,
+                136_000_000,
+                134_000_000,
+                "Zone X · flood insurance not required",
+                "PUD covenants accepted",
+                "HO-6 and master policy verified",
+                140_000_000,
+                86_000,
+            );
+            case.calculations = market_calculations(
+                "$25,420 / month",
+                "36.9%",
+                "74.3%",
+                "14.8 months",
+                "$382,600 eligible after close",
+            );
+            case.pricing = market_pricing("6.250%", "6.374%", "Aug 15, 2026 · 5:00 PM PT");
+            case.aus.recommendation = "Approve/Eligible · current submission 3".into();
+            case.aus.stale = false;
+            case.conditions = vec![
+                market_condition(
+                    "INS-311",
+                    "Final PUD master policy",
+                    ConditionTiming::PriorToFunding,
+                    "Insurance desk",
+                    false,
+                ),
+                market_condition(
+                    "AST-205",
+                    "Final funds-to-close verification",
+                    ConditionTiming::PriorToFunding,
+                    "Processor",
+                    false,
+                ),
+            ];
+            case.approvals.clear();
+            case.decision.summary = "High-balance loan is AUS eligible with strong credit, verified income, and sufficient reserves.".into();
+        }
+        _ => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn market_property(
+    address: &str,
+    market: &str,
+    county: &str,
+    postal_code: &str,
+    property_type: &str,
+    bedrooms: u8,
+    bathrooms_tenths: u8,
+    living_area_sq_ft: u32,
+    year_built: u16,
+    monthly_hoa_cents: i64,
+    appraised_value_cents: i64,
+    expected_value_cents: i64,
+    flood_zone: &str,
+    title_status: &str,
+    insurance_status: &str,
+    market_median_sale_price_cents: i64,
+    market_price_per_sq_ft_cents: i64,
+) -> PropertyProfile {
+    PropertyProfile {
+        address_masked: address.into(),
+        market: market.into(),
+        county: county.into(),
+        postal_code_masked: postal_code.into(),
+        property_type: property_type.into(),
+        units: 1,
+        bedrooms,
+        bathrooms_tenths,
+        living_area_sq_ft,
+        year_built,
+        monthly_hoa_cents,
+        appraised_value_cents,
+        original_expected_value_cents: expected_value_cents,
+        flood_zone: flood_zone.into(),
+        title_status: title_status.into(),
+        insurance_status: insurance_status.into(),
+        market_reference: "Redfin Data Center / MLS and public records; synthetic subject".into(),
+        market_median_sale_price_cents,
+        market_price_per_sq_ft_cents,
+        market_reference_as_of: "May 2026".into(),
+    }
+}
+
+fn market_calculations(
+    income: &str,
+    dti: &str,
+    ltv: &str,
+    reserves: &str,
+    reserve_rule: &str,
+) -> Vec<CalculatedMetric> {
+    vec![
+        CalculatedMetric {
+            id: "calc_income".into(),
+            label: "Qualifying income".into(),
+            value: income.into(),
+            previous_value: None,
+            status: WorkStatus::Complete,
+            rule: "Verified qualifying income under versioned product policy".into(),
+            evidence_ids: vec!["ev_income_base".into()],
+        },
+        CalculatedMetric {
+            id: "calc_dti".into(),
+            label: "Total DTI".into(),
+            value: dti.into(),
+            previous_value: None,
+            status: WorkStatus::Complete,
+            rule: "Monthly obligations divided by verified qualifying income".into(),
+            evidence_ids: vec!["ev_income_base".into(), "ev_credit_debts".into()],
+        },
+        CalculatedMetric {
+            id: "calc_ltv".into(),
+            label: "LTV".into(),
+            value: ltv.into(),
+            previous_value: None,
+            status: WorkStatus::Complete,
+            rule: "Loan amount divided by lower of price or appraised value".into(),
+            evidence_ids: vec!["ev_appraisal_value".into()],
+        },
+        CalculatedMetric {
+            id: "calc_reserves".into(),
+            label: "Verified reserves".into(),
+            value: reserves.into(),
+            previous_value: None,
+            status: WorkStatus::Complete,
+            rule: reserve_rule.into(),
+            evidence_ids: vec!["ev_assets".into()],
+        },
+    ]
+}
+
+fn market_pricing(rate: &str, apr: &str, expiration: &str) -> PricingSnapshot {
+    PricingSnapshot {
+        product: "Conventional 30-year fixed".into(),
+        interest_rate: rate.into(),
+        apr: apr.into(),
+        points: "0.250".into(),
+        lock_status: if rate == "Float" {
+            "Floating".into()
+        } else {
+            "Locked".into()
+        },
+        lock_expiration: expiration.into(),
+        extension_cost: "Calculated by market and balance".into(),
+        price_version: "price-2026.07.29-0915-local".into(),
+    }
+}
+
+fn market_condition(
+    code: &str,
+    title: &str,
+    timing: ConditionTiming,
+    owner: &str,
+    resubmission_required: bool,
+) -> ConditionRecord {
+    ConditionRecord {
+        id: format!("cond_{}", code.to_ascii_lowercase().replace('-', "_")),
+        code: code.into(),
+        title: title.into(),
+        description: format!("Provide and validate the evidence required to clear {title}."),
+        timing,
+        status: ConditionStatus::InReview,
+        owner: owner.into(),
+        due_at: "Current operating SLA".into(),
+        source: "Versioned product and operations policy".into(),
+        evidence_ids: vec![],
+        resubmission_required,
+        waiver_authority: "Per policy matrix".into(),
+    }
 }
 
 fn synthetic_anchor_case() -> ApplicationDetail {
@@ -324,11 +755,11 @@ fn synthetic_anchor_case() -> ApplicationDetail {
     ApplicationDetail {
         summary: ApplicationSummary {
             id: ApplicationId("app_demo_001".into()),
-            loan_number: "RN-10428".into(),
+            loan_number: "APT-10428".into(),
             borrower_display: "Meera Shah".into(),
             purpose: "Purchase".into(),
             product: "Conventional 30-year fixed".into(),
-            amount_cents: 64_000_000,
+            amount_cents: 114_500_000,
             stage: WorkflowStage::DecisionReview,
             stage_label: "Decision review".into(),
             owner: "Robert Ellis".into(),
@@ -346,66 +777,78 @@ fn synthetic_anchor_case() -> ApplicationDetail {
             ssn_masked: "•••-••-4821".into(),
             email_masked: "m••••@example.test".into(),
             phone_masked: "(***) ***-0194".into(),
-            fico: 748,
-            employment: "Salaried · 5 years 4 months".into(),
+            fico: 781,
+            employment: "Salaried + restricted stock · 6 years 2 months".into(),
             occupancy: "Primary residence".into(),
             first_time_buyer: false,
         },
         loan: LoanRequest {
             purpose: "Purchase".into(),
-            product: "Conventional conforming · 30-year fixed".into(),
+            product: "Conventional high-balance · 30-year fixed".into(),
             term_months: 360,
             lien_position: "First lien".into(),
-            amount_cents: 64_000_000,
-            purchase_price_cents: 80_000_000,
-            down_payment_cents: 16_000_000,
-            rate_basis_points: 638,
+            amount_cents: 114_500_000,
+            purchase_price_cents: 158_000_000,
+            down_payment_cents: 43_500_000,
+            rate_basis_points: 625,
             rate_lock_status: "Locked".into(),
             rate_lock_expires: "Aug 12, 2026 · 5:00 PM PT".into(),
             channel: "Retail".into(),
             agency: "Fannie Mae · Desktop Underwriter".into(),
         },
         property: PropertyProfile {
-            address_masked: "18•• Cedar Glen Ave · San Jose, CA 951••".into(),
+            address_masked: "24•• Twin Peaks Blvd · San Francisco, CA 941••".into(),
+            market: "San Francisco, CA".into(),
+            county: "San Francisco County".into(),
+            postal_code_masked: "941••".into(),
             property_type: "Single-family detached".into(),
             units: 1,
-            appraised_value_cents: 76_800_000,
-            original_expected_value_cents: 80_000_000,
+            bedrooms: 3,
+            bathrooms_tenths: 25,
+            living_area_sq_ft: 1_486,
+            year_built: 1941,
+            monthly_hoa_cents: 0,
+            appraised_value_cents: 152_000_000,
+            original_expected_value_cents: 158_000_000,
             flood_zone: "Zone X · flood insurance not required".into(),
             title_status: "Preliminary report received · exceptions under review".into(),
-            insurance_status: "Binder requested".into(),
+            insurance_status: "Binder requested · replacement cost pending".into(),
+            market_reference: "Redfin Data Center / MLS and public records".into(),
+            market_median_sale_price_cents: 169_898_300,
+            market_price_per_sq_ft_cents: 114_000,
+            market_reference_as_of: "May 2026".into(),
         },
         calculations: vec![
             CalculatedMetric {
                 id: "calc_income".into(), label: "Qualifying income".into(),
-                value: "$10,417 / month".into(), previous_value: Some("$11,667 / month".into()),
+                value: "$27,083 / month".into(), previous_value: Some("$31,250 / month".into()),
                 status: WorkStatus::NeedsReview,
-                rule: "Bonus excluded: less than 24-month documented history".into(),
+                rule: "Restricted-stock income excluded: vesting history does not satisfy approved overlay".into(),
                 evidence_ids: vec!["ev_income_base".into(), "ev_bonus_history".into()],
             },
             CalculatedMetric {
-                id: "calc_dti".into(), label: "Total DTI".into(), value: "42.7%".into(),
-                previous_value: Some("38.1%".into()), status: WorkStatus::Complete,
+                id: "calc_dti".into(), label: "Total DTI".into(), value: "40.8%".into(),
+                previous_value: Some("35.4%".into()), status: WorkStatus::Complete,
                 rule: "Monthly obligations ÷ verified qualifying income".into(),
                 evidence_ids: vec!["ev_income_base".into(), "ev_credit_debts".into()],
             },
             CalculatedMetric {
-                id: "calc_ltv".into(), label: "LTV".into(), value: "83.3%".into(),
-                previous_value: Some("80.0%".into()), status: WorkStatus::NeedsReview,
+                id: "calc_ltv".into(), label: "LTV".into(), value: "75.3%".into(),
+                previous_value: Some("72.5%".into()), status: WorkStatus::NeedsReview,
                 rule: "Loan amount ÷ lower of purchase price or appraised value".into(),
                 evidence_ids: vec!["ev_appraisal_value".into()],
             },
             CalculatedMetric {
-                id: "calc_reserves".into(), label: "Verified reserves".into(), value: "8.4 months".into(),
+                id: "calc_reserves".into(), label: "Verified reserves".into(), value: "11.2 months".into(),
                 previous_value: None, status: WorkStatus::Complete,
                 rule: "Eligible liquid assets after cash to close".into(),
                 evidence_ids: vec!["ev_assets".into()],
             },
         ],
         pricing: PricingSnapshot {
-            product: "Conventional 30-year fixed".into(), interest_rate: "6.375%".into(),
-            apr: "6.512%".into(), points: "0.250".into(), lock_status: "Locked · 14 days remaining".into(),
-            lock_expiration: "Aug 12, 2026 · 5:00 PM PT".into(), extension_cost: "$312 / day".into(),
+            product: "Conventional high-balance 30-year fixed".into(), interest_rate: "6.250%".into(),
+            apr: "6.391%".into(), points: "0.250".into(), lock_status: "Locked · 14 days remaining".into(),
+            lock_expiration: "Aug 12, 2026 · 5:00 PM PT".into(), extension_cost: "$559 / day".into(),
             price_version: "price-2026.07.29-0915PT".into(),
         },
         aus: AusFinding {
@@ -415,34 +858,34 @@ fn synthetic_anchor_case() -> ApplicationDetail {
             messages: vec![
                 "Obtain documentation supporting qualifying base income.".into(),
                 "Verify funds required to close and reserves.".into(),
-                "Mortgage insurance required above 80% LTV.".into(),
+                "Confirm high-balance product and county loan-limit eligibility.".into(),
             ],
             stale: true,
         },
         documents: vec![
-            doc("doc_1003", "URLA / Form 1003", "URLA_RN10428_v3.pdf", 3, 12, WorkStatus::Complete, "Application data reconciled to ULAD mapping."),
-            doc("doc_le", "Loan Estimate", "LE_RN10428_v2.pdf", 2, 3, WorkStatus::Complete, "Delivered with electronic receipt; tolerance baseline v2."),
-            doc("doc_paystub", "Pay stub", "Paystub_Jul15_SYNTHETIC.pdf", 1, 2, WorkStatus::NeedsReview, "Base earnings verified; bonus classified as variable income."),
-            doc("doc_w2", "W-2", "W2_2025_SYNTHETIC.pdf", 1, 2, WorkStatus::Complete, "Employer and annual wages reconciled."),
-            doc("doc_bank", "Asset statement", "Checking_Jun_SYNTHETIC.pdf", 1, 6, WorkStatus::Complete, "Funds to close verified; one large deposit sourced."),
-            doc("doc_credit", "Tri-merge credit", "Credit_Synthetic_20260725.json", 1, 8, WorkStatus::Complete, "748 representative score; liabilities reconciled."),
-            doc("doc_appraisal", "Uniform appraisal", "Appraisal_RN10428_SYNTHETIC.pdf", 1, 38, WorkStatus::NeedsReview, "$768,000 opinion of value; 4.0% below purchase price."),
-            doc("doc_title", "Preliminary title", "Title_RN10428_SYNTHETIC.pdf", 1, 19, WorkStatus::Running, "Title exceptions being classified."),
+            doc("doc_1003", "URLA / Form 1003", "URLA_APT10428_v3.pdf", 3, 12, WorkStatus::Complete, "Application data reconciled to ULAD mapping."),
+            doc("doc_le", "Loan Estimate", "LE_APT10428_v2.pdf", 2, 3, WorkStatus::Complete, "Delivered with electronic receipt; tolerance baseline v2."),
+            doc("doc_paystub", "Pay stub", "Paystub_Jul15_APT10428.pdf", 1, 2, WorkStatus::Complete, "Base earnings verified; restricted-stock income separately reviewed."),
+            doc("doc_equity", "Equity compensation", "Equity_Vesting_History_APT10428.pdf", 1, 11, WorkStatus::NeedsReview, "Seventeen-month vesting history does not satisfy approved overlay."),
+            doc("doc_bank", "Asset statement", "Brokerage_Jun_APT10428.pdf", 1, 9, WorkStatus::Complete, "Funds to close verified after restricted-stock exclusions."),
+            doc("doc_credit", "Tri-merge credit", "Credit_APT10428_20260725.json", 1, 8, WorkStatus::Complete, "781 representative score; liabilities reconciled."),
+            doc("doc_appraisal", "Uniform appraisal", "Appraisal_APT10428.pdf", 1, 41, WorkStatus::NeedsReview, "$1,520,000 opinion of value; 3.8% below purchase price."),
+            doc("doc_title", "Preliminary title", "Title_APT10428.pdf", 1, 22, WorkStatus::Running, "Title exceptions being classified."),
         ],
         conditions: vec![
             ConditionRecord {
-                id: "cond_income_01".into(), code: "INC-104".into(), title: "Variable income history".into(),
-                description: "Document a 24-month history of bonus income or qualify using base salary only.".into(),
+                id: "cond_income_01".into(), code: "INC-118".into(), title: "Restricted-stock income history".into(),
+                description: "Document an eligible restricted-stock vesting history or qualify using base salary only.".into(),
                 timing: ConditionTiming::PriorToApproval, status: ConditionStatus::InReview,
-                owner: "Income desk".into(), due_at: "Today · 12:30 PM".into(), source: "Bank overlay INC-104".into(),
+                owner: "Income desk".into(), due_at: "Today · 12:30 PM".into(), source: "High-balance overlay INC-118".into(),
                 evidence_ids: vec!["ev_bonus_history".into()], resubmission_required: true,
                 waiver_authority: "Senior underwriter".into(),
             },
             ConditionRecord {
-                id: "cond_mi_01".into(), code: "COL-212".into(), title: "Mortgage insurance certificate".into(),
-                description: "Obtain eligible MI coverage after the appraised value changed LTV to 83.3%.".into(),
+                id: "cond_collateral_01".into(), code: "COL-224".into(), title: "Appraisal variance review".into(),
+                description: "Complete collateral review after the appraised value came in 3.8% below contract.".into(),
                 timing: ConditionTiming::PriorToDocuments, status: ConditionStatus::Requested,
-                owner: "Processor".into(), due_at: "Aug 1 · 5:00 PM".into(), source: "Product eligibility rule COL-212".into(),
+                owner: "Collateral desk".into(), due_at: "Aug 1 · 5:00 PM".into(), source: "Collateral rule COL-224".into(),
                 evidence_ids: vec!["ev_appraisal_value".into()], resubmission_required: false,
                 waiver_authority: "Not waivable".into(),
             },
@@ -471,37 +914,37 @@ fn synthetic_anchor_case() -> ApplicationDetail {
         agent_runs: vec![
             agent("run_identity", AgentKind::IdentityAndFraud, WorkStatus::Complete, 482, "Identity checks passed; no sanctions or material fraud alerts.", 3, None),
             agent("run_docs", AgentKind::DocumentIntelligence, WorkStatus::Complete, 811, "Eight documents classified; 37 typed fields linked to source locations.", 37, Some("doc-intelligence-2026-07-approved")),
-            agent("run_income", AgentKind::IncomeAndEmployment, WorkStatus::NeedsReview, 734, "Base income verified; bonus history conflicts with eligibility policy.", 8, Some("income-extract-2026-06-approved")),
+            agent("run_income", AgentKind::IncomeAndEmployment, WorkStatus::NeedsReview, 734, "Base income verified; restricted-stock vesting history conflicts with eligibility policy.", 8, Some("income-extract-2026-06-approved")),
             agent("run_assets", AgentKind::AssetsAndLiabilities, WorkStatus::Complete, 601, "Funds to close and 8.4 months reserves verified.", 11, Some("asset-reconcile-2026-04-approved")),
             agent("run_credit", AgentKind::Credit, WorkStatus::Complete, 529, "Credit response normalized; liabilities reconciled to application.", 14, None),
             agent("run_collateral", AgentKind::Collateral, WorkStatus::NeedsReview, 922, "Appraised value changed LTV and mortgage-insurance requirement.", 9, Some("appraisal-review-2026-05-approved")),
-            agent("run_product", AgentKind::ProductEligibility, WorkStatus::Complete, 96, "Conforming fixed-rate product remains eligible subject to MI.", 6, None),
+            agent("run_product", AgentKind::ProductEligibility, WorkStatus::Complete, 96, "High-balance fixed-rate product remains within the applicable 2026 county limit.", 6, None),
             agent("run_aus", AgentKind::AusIntegration, WorkStatus::NeedsReview, 1288, "DU Approve/Eligible is stale after material income and collateral changes.", 12, None),
             agent("run_compliance", AgentKind::Compliance, WorkStatus::Complete, 84, "Required disclosures are timely; valuation copy remains open.", 5, None),
         ],
         evidence: vec![
-            EvidenceItem { id: "ev_income_base".into(), label: "Monthly base salary".into(), source: "Paystub_Jul15_SYNTHETIC.pdf · v1".into(), location: "Page 1 · Earnings table · Base pay".into(), observed_value: "$5,208.50 semi-monthly".into(), normalized_value: "$10,417.00 monthly".into(), confidence_basis_points: 9960, status: WorkStatus::Complete, used_by: vec!["Qualifying income".into(), "DTI".into(), "DU submission 3".into()], lineage: vec!["Document SHA 44f5…8622".into(), "Typed extraction field pay.current.base".into(), "Semi-monthly × 2 calculator".into(), "Income policy INC-101".into()] },
-            EvidenceItem { id: "ev_bonus_history".into(), label: "Bonus income history".into(), source: "W-2 2025 + VOE response".into(), location: "VOE · Variable compensation section".into(), observed_value: "11 months documented".into(), normalized_value: "$0 eligible monthly bonus".into(), confidence_basis_points: 9820, status: WorkStatus::NeedsReview, used_by: vec!["Qualifying income".into(), "Condition INC-104".into()], lineage: vec!["W-2 extraction".into(), "VOE provider response v2".into(), "History reconciliation".into(), "Bank overlay INC-104".into()] },
-            EvidenceItem { id: "ev_appraisal_value".into(), label: "Opinion of market value".into(), source: "Appraisal_RN10428_SYNTHETIC.pdf · v1".into(), location: "Page 2 · Reconciliation · Final value".into(), observed_value: "$768,000".into(), normalized_value: "$768,000".into(), confidence_basis_points: 9990, status: WorkStatus::NeedsReview, used_by: vec!["LTV".into(), "MI requirement".into(), "Pricing review".into()], lineage: vec!["Appraisal SHA 37ed…0e9c".into(), "UAD field mapping".into(), "Collateral consistency checks".into(), "LTV calculator v1.8.2".into()] },
-            EvidenceItem { id: "ev_credit_debts".into(), label: "Monthly liabilities".into(), source: "Tri-merge credit response".into(), location: "Tradeline liability summary".into(), observed_value: "$4,446 / month".into(), normalized_value: "$4,446 / month".into(), confidence_basis_points: 10000, status: WorkStatus::Complete, used_by: vec!["DTI".into(), "DU submission 3".into()], lineage: vec!["Vendor response hash".into(), "Liability deduplication".into(), "Application reconciliation".into()] },
-            EvidenceItem { id: "ev_assets".into(), label: "Eligible liquid assets".into(), source: "Checking_Jun_SYNTHETIC.pdf · v1".into(), location: "Pages 1–6 · ending balance and deposits".into(), observed_value: "$231,884".into(), normalized_value: "$223,106 eligible".into(), confidence_basis_points: 9910, status: WorkStatus::Complete, used_by: vec!["Cash to close".into(), "Reserves".into()], lineage: vec!["Statement extraction".into(), "Large deposit review".into(), "Cash-to-close subtraction".into()] },
+            EvidenceItem { id: "ev_income_base".into(), label: "Monthly base salary".into(), source: "Paystub_Jul15_APT10428.pdf · v1".into(), location: "Page 1 · Earnings table · Base pay".into(), observed_value: "$13,541.50 semi-monthly".into(), normalized_value: "$27,083.00 monthly".into(), confidence_basis_points: 9960, status: WorkStatus::Complete, used_by: vec!["Qualifying income".into(), "DTI".into(), "DU submission 3".into()], lineage: vec!["Document SHA 44f5…8622".into(), "Typed extraction field pay.current.base".into(), "Semi-monthly × 2 calculator".into(), "Income policy INC-101".into()] },
+            EvidenceItem { id: "ev_bonus_history".into(), label: "Restricted-stock income history".into(), source: "Equity_Vesting_History_APT10428.pdf".into(), location: "Award history · Vesting section".into(), observed_value: "17 months documented".into(), normalized_value: "$0 eligible monthly RSU income".into(), confidence_basis_points: 9820, status: WorkStatus::NeedsReview, used_by: vec!["Qualifying income".into(), "Condition INC-118".into()], lineage: vec!["Equity statement extraction".into(), "VOE provider response v2".into(), "Vesting-history reconciliation".into(), "High-balance overlay INC-118".into()] },
+            EvidenceItem { id: "ev_appraisal_value".into(), label: "Opinion of market value".into(), source: "Appraisal_APT10428.pdf · v1".into(), location: "Page 2 · Reconciliation · Final value".into(), observed_value: "$1,520,000".into(), normalized_value: "$1,520,000".into(), confidence_basis_points: 9990, status: WorkStatus::NeedsReview, used_by: vec!["LTV".into(), "Collateral review".into(), "Pricing review".into()], lineage: vec!["Appraisal SHA 37ed…0e9c".into(), "UAD field mapping".into(), "Comparable-sale consistency checks".into(), "LTV calculator v1.8.2".into()] },
+            EvidenceItem { id: "ev_credit_debts".into(), label: "Monthly liabilities".into(), source: "Tri-merge credit response".into(), location: "Tradeline liability summary".into(), observed_value: "$6,982 / month".into(), normalized_value: "$6,982 / month".into(), confidence_basis_points: 10000, status: WorkStatus::Complete, used_by: vec!["DTI".into(), "DU submission 3".into()], lineage: vec!["Vendor response hash".into(), "Liability deduplication".into(), "Application reconciliation".into()] },
+            EvidenceItem { id: "ev_assets".into(), label: "Eligible liquid assets".into(), source: "Brokerage_Jun_APT10428.pdf · v1".into(), location: "Pages 1–9 · balances and vesting".into(), observed_value: "$441,884".into(), normalized_value: "$418,740 eligible".into(), confidence_basis_points: 9910, status: WorkStatus::Complete, used_by: vec!["Cash to close".into(), "Reserves".into()], lineage: vec!["Statement extraction".into(), "Restricted-stock exclusion".into(), "Cash-to-close subtraction".into()] },
         ],
         approvals: vec![ApprovalRequest {
             id: "approval_uw_10428_v19".into(), title: "Material-change underwriting review".into(),
             requested_role: ApprovalRequirement::Underwriter, status: ApprovalStatus::Pending,
-            reason: "Qualifying bonus income was removed and the appraisal reduced collateral value. Review the recalculated DTI/LTV, MI condition, and refreshed AUS submission.".into(),
+            reason: "Restricted-stock income was removed and the appraisal reduced collateral value. Review recalculated DTI/LTV, collateral variance, and refreshed AUS submission.".into(),
             created_at: "2026-07-29T10:42:18-07:00".into(), assigned_to: "Robert Ellis · Underwriter".into(),
             originator_actor_id: "processor_104".into(), decision_version: 19,
             unresolved_warnings: vec!["DU submission 2 is stale; submit loan-data-v19 before approval.".into(), "Mortgage insurance certificate remains outstanding.".into()],
             reviewer: None, reviewer_comment: None, decided_at: None,
         }],
         timeline: vec![
-            event(101, "10:35:02 AM", "material_change", "Collateral agent", "Appraisal changed collateral value", "$768,000 value replaced the expected $800,000 value; dependent calculations marked stale.", WorkStatus::NeedsReview, vec!["ev_appraisal_value"]),
-            event(102, "10:35:03 AM", "deterministic_effect", "LTV calculator", "LTV recalculated", "LTV changed from 80.0% to 83.3%; mortgage-insurance rule activated.", WorkStatus::Complete, vec!["ev_appraisal_value"]),
-            event(103, "10:35:04 AM", "condition_created", "Policy engine", "Condition COL-212 created", "Mortgage insurance certificate required prior to documents.", WorkStatus::Complete, vec!["ev_appraisal_value"]),
+            event(101, "10:35:02 AM", "material_change", "Collateral agent", "Appraisal changed collateral value", "$1,520,000 value replaced the expected $1,580,000 value; dependent calculations marked stale.", WorkStatus::NeedsReview, vec!["ev_appraisal_value"]),
+            event(102, "10:35:03 AM", "deterministic_effect", "LTV calculator", "LTV recalculated", "LTV changed from 72.5% to 75.3% using the lower appraised value.", WorkStatus::Complete, vec!["ev_appraisal_value"]),
+            event(103, "10:35:04 AM", "condition_created", "Policy engine", "Condition COL-224 created", "Appraisal variance review required prior to documents.", WorkStatus::Complete, vec!["ev_appraisal_value"]),
             event(104, "10:36:11 AM", "external_tool_call", "AUS integration", "DU submission 2 received", "Approve/Eligible returned; result pinned to loan-data-v18.", WorkStatus::Complete, vec![]),
-            event(105, "10:39:48 AM", "evidence_conflict", "Income agent", "Variable income history conflict", "VOE supports 11 months; policy requires a longer documented history for this income type.", WorkStatus::NeedsReview, vec!["ev_bonus_history"]),
-            event(106, "10:39:49 AM", "deterministic_effect", "Income calculator", "Bonus removed from qualifying income", "Monthly qualifying income changed from $11,667 to $10,417; DTI recalculated to 42.7%.", WorkStatus::Complete, vec!["ev_income_base", "ev_bonus_history"]),
+            event(105, "10:39:48 AM", "evidence_conflict", "Income agent", "Restricted-stock history conflict", "Evidence supports 17 months; policy requires a longer eligible vesting history.", WorkStatus::NeedsReview, vec!["ev_bonus_history"]),
+            event(106, "10:39:49 AM", "deterministic_effect", "Income calculator", "RSU income removed from qualifying income", "Monthly qualifying income changed from $31,250 to $27,083; DTI recalculated to 40.8%.", WorkStatus::Complete, vec!["ev_income_base", "ev_bonus_history"]),
             event(107, "10:39:50 AM", "invalidation", "Orchestrator", "Dependent findings marked stale", "DU submission 2 and decision candidate v18 cannot be used after the income change.", WorkStatus::NeedsReview, vec![]),
             event(108, "10:42:18 AM", "approval_gate", "Approval service", "Human underwriting review required", "Decision package v19 queued with separation-of-duties enforcement.", WorkStatus::NeedsReview, vec!["ev_income_base", "ev_bonus_history", "ev_appraisal_value"]),
         ],
@@ -509,7 +952,7 @@ fn synthetic_anchor_case() -> ApplicationDetail {
             workflow: "mortgage-conventional-purchase@1.4.0".into(), policy: "retail-conforming-ca@2026.07.15".into(),
             product: "conv-30fxd-first-lien@42".into(), pricing: "price-2026.07.29-0915PT".into(),
             aus_adapter: "du-adapter@3.4.2".into(), model: "document-suite@2026.07-approved".into(),
-            tool_build: "rina-engine@04d1860+demo.3".into(), evidence_manifest_sha256_short: "a91d5b77…c048".into(),
+            tool_build: "apta-engine@demo.4".into(), evidence_manifest_sha256_short: "a91d5b77…c048".into(),
         },
         quality_control: QualityControlSummary {
             prefunding_status: WorkStatus::Pending, postclose_status: WorkStatus::Pending,
@@ -519,12 +962,12 @@ fn synthetic_anchor_case() -> ApplicationDetail {
         },
         decision: DecisionPackage {
             disposition: Disposition::ApproveWithConditions,
-            summary: "Candidate remains eligible subject to refreshed DU findings, mortgage insurance, and human review of variable-income treatment.".into(),
+            summary: "Candidate remains eligible subject to refreshed DU findings, collateral variance review, and human review of restricted-stock income treatment.".into(),
             actual_reasons: vec![
-                DecisionFactor { code: "INC-HISTORY".into(), description: "Variable income was excluded because the documented history does not satisfy the approved income policy.".into(), policy_rule_id: "INC-104@2026.07.15".into(), evidence: vec![income_evidence] },
-                DecisionFactor { code: "LTV-CHANGE".into(), description: "The appraised value increased LTV and introduced a mortgage-insurance requirement.".into(), policy_rule_id: "COL-212@2026.07.15".into(), evidence: vec![appraisal_evidence] },
+                DecisionFactor { code: "INC-RSU".into(), description: "Restricted-stock income was excluded because the documented vesting history does not satisfy approved policy.".into(), policy_rule_id: "INC-118@2026.07.15".into(), evidence: vec![income_evidence] },
+                DecisionFactor { code: "COL-VAR".into(), description: "The appraised value increased LTV and introduced a collateral variance review.".into(), policy_rule_id: "COL-224@2026.07.15".into(), evidence: vec![appraisal_evidence] },
             ],
-            proposed_conditions: vec!["Refreshed DU findings".into(), "Mortgage insurance certificate".into(), "Hazard insurance binder".into()],
+            proposed_conditions: vec!["Refreshed DU findings".into(), "Appraisal variance review".into(), "Hazard insurance binder".into()],
             signed: false, decision_version: 19,
         },
         synthetic_data: true,
@@ -604,6 +1047,8 @@ fn event(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::{CaseRepository, MemoryCaseRepository, synthetic_cases};
 
     #[tokio::test]
@@ -626,5 +1071,31 @@ mod tests {
         assert!(!case.conditions.is_empty());
         assert!(!case.deadlines.is_empty());
         assert_eq!(case.decision.decision_version, 19);
+    }
+
+    #[test]
+    fn seeded_cases_span_distinct_realistically_calibrated_markets() {
+        let cases = synthetic_cases();
+        let markets = cases
+            .iter()
+            .map(|case| case.property.market.as_str())
+            .collect::<BTreeSet<_>>();
+
+        assert_eq!(markets.len(), 6);
+        assert!(
+            cases
+                .iter()
+                .all(|case| case.property.living_area_sq_ft > 1_000)
+        );
+        assert!(
+            cases
+                .iter()
+                .all(|case| case.property.market_median_sale_price_cents > 40_000_000)
+        );
+        assert!(
+            cases
+                .iter()
+                .all(|case| case.summary.loan_number.starts_with("APT-"))
+        );
     }
 }

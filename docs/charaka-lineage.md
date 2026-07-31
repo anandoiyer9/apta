@@ -1,6 +1,6 @@
 # Charaka constellation lineage
 
-The concrete reference is the private repository `weilliptic-charaka-rust-voice-agent-constellation-demo`, including its `main` and `WEILLIPTIC` branches. Rina Nirnaya preserves selected orchestration, privacy, trace, receipt, and testing patterns. It does **not** port or use Charaka's voice, audio, telephony, speech, or conversational-agent stack.
+The concrete reference is the private repository `weilliptic-charaka-rust-voice-agent-constellation-demo`, including its `main` and `WEILLIPTIC` branches. Apta (whose repository and internal packages retain the original Rina identifiers) preserves selected orchestration, privacy, trace, receipt, and testing patterns. It does **not** port or use Charaka's voice, audio, telephony, speech, or conversational-agent stack.
 
 ## Patterns to carry forward
 
@@ -29,7 +29,7 @@ Charaka's `ConversationState` is appropriate for a bounded call. A mortgage can 
 
 ### A primary conversational agent is not the decision authority
 
-Rina Nirnaya has no conversational primary agent and no LLM “lead underwriter.” Its lead component is a Rust workflow orchestrator. An LLM may write a grounded internal summary or applicant-friendly written explanation only after the authoritative facts, disposition, terms, conditions, and reason codes exist.
+Apta has no conversational primary agent and no LLM “lead underwriter.” Its lead component is a Rust workflow orchestrator. An LLM may write a grounded internal summary or applicant-friendly written explanation only after the authoritative facts, disposition, terms, conditions, and reason codes exist.
 
 ### The trace UI cannot receive full prompts
 
@@ -47,7 +47,7 @@ Charaka can skip a failed support specialist and still complete a conversational
 
 ### Source adapters and the system of record are separate
 
-Charaka reads embedded JSON or a PostgreSQL EHR into one record shape and intentionally writes nothing back. Rina keeps that adapter pattern for LOS, customer, bureau, and document sources, but it also owns a transactional workflow/evidence database. Source snapshots are immutable and linked to the originating system/version.
+Charaka reads embedded JSON or a PostgreSQL EHR into one record shape and intentionally writes nothing back. Apta keeps that adapter pattern for LOS, customer, bureau, and document sources, but it also owns a transactional workflow/evidence database. Source snapshots are immutable and linked to the originating system/version.
 
 ## Mortgage trace vocabulary
 

@@ -31,12 +31,13 @@ test("server-renders the mortgage operations workbench", async () => {
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
 
   const html = await response.text();
-  assert.match(html, /<title>Rina Nirnaya — Mortgage Control Plane<\/title>/i);
-  assert.match(html, /Mortgage control plane/);
-  assert.match(html, /SYNTHETIC DATA ONLY/);
-  assert.match(html, /Loan workspace/);
+  assert.match(html, /<title>Apta — Mortgage Operations Control Plane<\/title>/i);
+  assert.match(html, /Mortgage operations/);
+  assert.match(html, /Portfolio provenance: synthetic/i);
+  assert.match(html, /Meera Shah/);
+  assert.match(html, /San Francisco/);
   assert.match(html, /Approve with conditions/);
-  assert.match(html, /Human underwriting required/);
+  assert.match(html, /Human underwriting review required/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/i);
 });
 
@@ -55,7 +56,7 @@ test("removes starter assets and keeps the core demo non-voice", async () => {
   assert.doesNotMatch(page, /microphone|speech-to-text|text-to-speech|voice agent/i);
   assert.match(css, /--navy-950/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
-  assert.match(layout, /Rina Nirnaya — Mortgage Control Plane/);
+  assert.match(layout, /Apta — Mortgage Operations Control Plane/);
   assert.doesNotMatch(layout, /Starter Project|codex-preview/);
   await assert.rejects(access(previewRoot));
 });

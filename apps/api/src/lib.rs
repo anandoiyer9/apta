@@ -76,9 +76,9 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
 
 async fn platform() -> Json<Value> {
     Json(json!({
-        "name": "Rina Nirnaya",
+        "name": "Apta Mortgage Operations",
         "description": "Explainable mortgage loan-manufacturing control plane",
-        "lane": "Retail conventional conforming purchase, primary residence, 1-unit, 30-year fixed, Fannie Mae DU",
+        "lane": "Retail conventional purchase: conforming, high-balance, condominium, closing, and post-close controls",
         "principle": "Models assist; deterministic controls, approved AUS, and accountable humans decide",
         "pii_mode": "opaque references and purpose-scoped grants",
         "voice_features": false,
