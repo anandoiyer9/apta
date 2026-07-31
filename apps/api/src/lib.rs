@@ -11,6 +11,10 @@ use axum::{
 use rina_domain::ApprovalCommand;
 use rina_orchestrator::{LoanEngine, OrchestratorError};
 use rina_storage::{DynCaseRepository, MemoryCaseRepository, PostgresCaseRepository};
+use rina_weilliptic::{
+    ReceiptInput, SandboxWeillipticClient, WeillipticAuditClient, WeillipticError,
+    integration_status,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
@@ -58,6 +62,11 @@ pub fn app(engine: Arc<LoanEngine>, persistence_mode: &'static str) -> Router {
         .route("/api/applications/{id}", get(application))
         .route("/api/applications/{id}/run", post(run_workflow))
         .route("/api/applications/{id}/approvals", post(decide_approval))
+        .route("/api/weilliptic/status", get(weilliptic_status))
+        .route(
+            "/api/applications/{id}/receipt-comparison",
+            get(receipt_comparison),
+        )
         .route("/api/events", get(events))
         .with_state(state)
         .layer(cors)
@@ -116,6 +125,80 @@ async fn decide_approval(
     Ok(Json(serde_json::to_value(
         state.engine.decide_approval(&id, command).await?,
     )?))
+}
+
+async fn weilliptic_status() -> Json<Value> {
+    Json(json!(integration_status()))
+}
+
+async fn receipt_comparison(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let application = state.engine.application(&id).await?;
+    let client = SandboxWeillipticClient::default();
+    let mut timeline = application.timeline.clone();
+    timeline.sort_by_key(|event| event.sequence);
+    let mut previous_commitment = None;
+    let mut receipts = Vec::with_capacity(timeline.len());
+
+    for event in &timeline {
+        let receipt = client
+            .audit(
+                ReceiptInput {
+                    application_id: application.summary.id.0.clone(),
+                    loan_number: application.summary.loan_number.clone(),
+                    sequence: event.sequence,
+                    event_kind: event.kind.clone(),
+                    actor: event.actor.clone(),
+                    workflow_version: application.versions.workflow.clone(),
+                    policy_version: application.versions.policy.clone(),
+                    evidence_manifest_sha256: application
+                        .versions
+                        .evidence_manifest_sha256_short
+                        .clone(),
+                    safe_payload: json!({
+                        "title": event.title,
+                        "safe_detail": event.safe_detail,
+                        "evidence_ids": event.evidence_ids,
+                        "status": event.status,
+                    }),
+                    restricted_payload: json!({
+                        "decision_version": application.decision.decision_version,
+                        "aus_data_snapshot": application.aus.data_snapshot,
+                        "approval_ids": application.approvals.iter().map(|approval| &approval.id).collect::<Vec<_>>(),
+                        "evidence_manifest": application.versions.evidence_manifest_sha256_short,
+                    }),
+                },
+                previous_commitment.clone(),
+            )
+            .await?;
+        previous_commitment = Some(receipt.content_commitment_sha256.clone());
+        receipts.push(receipt);
+    }
+
+    Ok(Json(json!({
+        "application_id": application.summary.id,
+        "loan_number": application.summary.loan_number,
+        "generated_from": "synthetic application timeline",
+        "integration": integration_status(),
+        "baseline": {
+            "event_count": timeline.len(),
+            "receipt_scheme": "application-local SHA-256 short commitments",
+            "identity_proof": "service identity recorded in application audit log",
+            "payload_protection": "restricted payload excluded from browser event",
+            "durable_human_pause": "application approval record",
+            "external_anchor": false,
+        },
+        "weilliptic": {
+            "receipt_count": receipts.len(),
+            "receipt_scheme": "Agent Trace content commitments with Ed25519 wallet signatures",
+            "payload_protection": "authenticated TCrypt adapter envelope",
+            "durable_human_pause": "Cerebrum StepAgent-compatible Pending context",
+            "external_anchor": "ready_for_weil_chain",
+            "receipts": receipts,
+        },
+    })))
 }
 
 async fn events(
@@ -186,6 +269,16 @@ impl From<serde_json::Error> for ApiError {
     }
 }
 
+impl From<WeillipticError> for ApiError {
+    fn from(error: WeillipticError) -> Self {
+        Self {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            code: "weilliptic_receipt_error",
+            message: error.to_string(),
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct ErrorBody<'a> {
     error: ErrorDetail<'a>,
@@ -214,7 +307,7 @@ mod tests {
     use std::sync::Arc;
 
     use axum::{
-        body::Body,
+        body::{Body, to_bytes},
         http::{Request, StatusCode},
     };
     use rina_orchestrator::LoanEngine;
@@ -229,6 +322,8 @@ mod tests {
             "/api/health",
             "/api/portfolio",
             "/api/applications/app_demo_001",
+            "/api/weilliptic/status",
+            "/api/applications/app_demo_001/receipt-comparison",
         ] {
             let response = app
                 .clone()
@@ -251,5 +346,37 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn receipt_comparison_exposes_verified_chain_without_fake_anchor() {
+        let engine = Arc::new(LoanEngine::new(Arc::new(MemoryCaseRepository::seeded())));
+        let response = super::app(engine, "test-memory")
+            .oneshot(
+                Request::get("/api/applications/app_demo_001/receipt-comparison")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 1_000_000)
+            .await
+            .expect("body");
+        let payload: serde_json::Value = serde_json::from_slice(&body).expect("json");
+        let receipts = payload["weilliptic"]["receipts"]
+            .as_array()
+            .expect("receipts");
+        assert!(!receipts.is_empty());
+        assert!(
+            receipts
+                .iter()
+                .all(|receipt| receipt["verification"]["signature_valid"] == true)
+        );
+        assert!(
+            receipts
+                .iter()
+                .all(|receipt| receipt["anchor"]["transaction_hash"].is_null())
+        );
     }
 }

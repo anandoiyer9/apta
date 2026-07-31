@@ -38,6 +38,7 @@ test("server-renders the mortgage operations workbench", async () => {
   assert.match(html, /San Francisco/);
   assert.match(html, /Approve with conditions/);
   assert.match(html, /Human underwriting review required/);
+  assert.match(html, /Trust comparison/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/i);
 });
 
@@ -52,6 +53,10 @@ test("removes starter assets and keeps the core demo non-voice", async () => {
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
   assert.match(page, /Approval center/);
   assert.match(page, /Evidence graph/);
+  assert.match(page, /Baseline vs\. Weilliptic/);
+  assert.match(page, /TCrypt envelope/);
+  assert.match(page, /Cerebrum context enters Pending/);
+  assert.match(page, /no transaction hash asserted/i);
   assert.match(page, /No specialist can approve/);
   assert.doesNotMatch(page, /microphone|speech-to-text|text-to-speech|voice agent/i);
   assert.match(css, /--navy-950/);

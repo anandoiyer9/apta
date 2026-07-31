@@ -13,6 +13,7 @@ futures-util.workspace = true
 rina-domain.workspace = true
 rina-orchestrator.workspace = true
 rina-storage.workspace = true
+rina-weilliptic.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

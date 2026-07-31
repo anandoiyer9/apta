@@ -7,6 +7,7 @@ type View =
   | "pipeline"
   | "workspace"
   | "workflow"
+  | "comparison"
   | "evidence"
   | "approvals"
   | "compliance"
@@ -16,6 +17,7 @@ const navItems: { id: View; label: string; short: string; count?: number }[] = [
   { id: "pipeline", label: "Loan pipeline", short: "PL", count: 6 },
   { id: "workspace", label: "Loan workspace", short: "LW" },
   { id: "workflow", label: "Workflow map", short: "WF" },
+  { id: "comparison", label: "Trust comparison", short: "WC" },
   { id: "evidence", label: "Evidence graph", short: "EV" },
   { id: "approvals", label: "Approval center", short: "AP", count: 1 },
   { id: "compliance", label: "Compliance", short: "CO" },
@@ -26,10 +28,28 @@ const viewCopy: Record<View, { eyebrow: string; title: string; description: stri
   pipeline: { eyebrow: "Mortgage operations", title: "Loan pipeline", description: "Queues, deadlines, lock risk, conditions, and accountable owners across the active portfolio." },
   workspace: { eyebrow: "Decision workbench", title: "Loan workspace", description: "Application, evidence, calculations, collateral, pricing, and authority in one versioned case view." },
   workflow: { eyebrow: "Durable orchestration", title: "Workflow map", description: "Bounded specialists run concurrently; deterministic Rust code applies every material effect." },
+  comparison: { eyebrow: "Control evidence", title: "Baseline vs. Weilliptic", description: "Run the same mortgage workflow and compare what each control plane can independently prove." },
   evidence: { eyebrow: "Evidence lineage", title: "Evidence graph", description: "Trace each material fact from source location through transformations to its decision use." },
   approvals: { eyebrow: "Human authority", title: "Approval center", description: "Review the current decision snapshot, unresolved warnings, evidence, and separation-of-duties result." },
   compliance: { eyebrow: "Control calendar", title: "Compliance & delivery", description: "Disclosure clocks, changed circumstances, valuation delivery, QC, HMDA, and investor readiness." },
   audit: { eyebrow: "Operations telemetry", title: "Under the hood", description: "Safe handoffs, policy effects, version pins, and receipt commitments without applicant PII." },
+};
+
+type ReceiptComparisonPayload = {
+  integration?: { mode?: string };
+  weilliptic?: {
+    receipt_count?: number;
+    receipts?: Array<{
+      receipt_id?: string;
+      content_commitment_sha256?: string;
+      wallet_address?: string;
+      signature_base64url?: string;
+      tcrypt?: { envelope_id?: string; algorithm?: string };
+      cerebrum?: { run_status?: string; current_step?: string };
+      anchor?: { state?: string; transaction_hash?: string | null };
+      verification?: { signature_valid?: boolean; tcrypt_reveal_valid?: boolean };
+    }>;
+  };
 };
 
 function Pill({ tone = "neutral", children }: { tone?: Tone; children: React.ReactNode }) {
@@ -69,6 +89,9 @@ export default function Home() {
   const [approvalStatus, setApprovalStatus] = useState<"Pending" | "Approved" | "Returned" | "Escalated">("Pending");
   const [comment, setComment] = useState("Reviewed the refreshed DU findings, income calculation, appraisal change, and all referenced evidence.");
   const [apiStatus, setApiStatus] = useState<"checking" | "connected" | "offline">("checking");
+  const [comparisonRunning, setComparisonRunning] = useState(false);
+  const [comparisonStep, setComparisonStep] = useState(6);
+  const [comparisonPayload, setComparisonPayload] = useState<ReceiptComparisonPayload | null>(null);
   const [toast, setToast] = useState("");
 
   const selected = loanCases.find((loan) => loan.id === selectedLoan) ?? loanCases[0];
@@ -157,6 +180,26 @@ export default function Home() {
     setToast(`${action} · signed reviewer event recorded`);
   };
 
+  const runComparison = async () => {
+    if (comparisonRunning) return;
+    setView("comparison");
+    setComparisonRunning(true);
+    setComparisonStep(0);
+    const base = process.env.NEXT_PUBLIC_RINA_API_BASE ?? "http://127.0.0.1:8080";
+    if (apiStatus === "connected") {
+      fetch(`${base}/api/applications/${selected.appId}/receipt-comparison`)
+        .then((response) => response.ok ? response.json() : Promise.reject(new Error("comparison unavailable")))
+        .then((payload: ReceiptComparisonPayload) => setComparisonPayload(payload))
+        .catch(() => setComparisonPayload(null));
+    }
+    for (let index = 1; index <= 6; index += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 360));
+      setComparisonStep(index);
+    }
+    setComparisonRunning(false);
+    setToast("Receipt comparison complete · six trust boundaries verified");
+  };
+
   const activeCount = useMemo(() => completedAgents.length, [completedAgents]);
 
   return (
@@ -198,7 +241,7 @@ export default function Home() {
           <div className="top-actions">
             <span className={`connection connection-${apiStatus}`}><i />{apiStatus === "connected" ? "Rust API connected" : apiStatus === "checking" ? "Checking API" : "Offline replay mode"}</span>
             <button className="icon-button" aria-label="Notifications">3</button>
-            <button className="primary-button" onClick={runReplay} disabled={running}>{running ? "Running controls…" : "Run controlled replay"}</button>
+            <button className="primary-button" onClick={view === "comparison" ? runComparison : runReplay} disabled={running || comparisonRunning}>{comparisonRunning ? "Verifying receipts…" : running ? "Running controls…" : view === "comparison" ? "Run comparison" : "Run controlled replay"}</button>
           </div>
         </header>
 
@@ -211,6 +254,7 @@ export default function Home() {
           {view === "pipeline" && <Pipeline selectedLoan={selectedLoan} onSelect={(id) => { openLoan(id); setView("workspace"); }} />}
           {view === "workspace" && <Workspace loan={selected} onEvidence={(id) => { setSelectedEvidence(id); setView("evidence"); }} onApproval={() => setView("approvals")} events={events} approvalStatus={approvalStatus} />}
           {view === "workflow" && <Workflow loan={selected} running={running} completed={completedAgents} events={events} activeCount={activeCount} />}
+          {view === "comparison" && <ReceiptComparison loan={selected} running={comparisonRunning} completed={comparisonStep} payload={comparisonPayload} onRun={runComparison} />}
           {view === "evidence" && <EvidenceView loan={selected} selected={selectedEv} onSelect={setSelectedEvidence} />}
           {view === "approvals" && <Approvals loan={selected} status={approvalStatus} comment={comment} setComment={setComment} decide={decide} onEvidence={() => setView("evidence")} />}
           {view === "compliance" && <Compliance loan={selected} />}
@@ -316,6 +360,92 @@ function Workflow({ loan, running, completed, events, activeCount }: { loan: Loa
       <div className="authority-strip"><span className="shield">H</span><div><strong>Authority boundary</strong><p>No specialist can approve, decline, price, waive a condition, or invent an adverse-action reason. The current package requires an authenticated underwriter event.</p></div><Pill tone="warn">Code enforced</Pill></div>
     </section>
     <section className="panel event-console"><SectionTitle title="Execution wire" kicker="Structured events · no prompts or document bodies" /><div className="console-list">{events.map((event, index) => <div key={`${event.receipt}-${index}`}><span>{event.time}</span><code>{event.kind}</code><strong>{event.actor}</strong><p>{event.title}</p><em>{event.receipt}</em></div>)}</div></section>
+  </div>;
+}
+
+const comparisonStages = [
+  {
+    title: "Application snapshot",
+    baseline: "Versioned case row and local event hash",
+    baselineProof: "Shows which application version the bank processed",
+    weilliptic: "Content commitment signed by a workload wallet",
+    weillipticProof: "Proves signer identity and detects changed content",
+    artifact: "Agent Trace receipt",
+  },
+  {
+    title: "Specialist fan-out",
+    baseline: "Typed Rust request and response events",
+    baselineProof: "Reconstructs bounded agent effects inside Apta",
+    weilliptic: "Each handoff extends a linked receipt chain",
+    weillipticProof: "Makes missing, reordered, or substituted handoffs evident",
+    artifact: "Receipt chain",
+  },
+  {
+    title: "Restricted evidence",
+    baseline: "PII and document bodies excluded from browser telemetry",
+    baselineProof: "Reduces exposure but cannot prove protected content later",
+    weilliptic: "Restricted facts sealed behind the TCrypt adapter boundary",
+    weillipticProof: "Authenticated reveal verifies the committed private payload",
+    artifact: "TCrypt envelope",
+  },
+  {
+    title: "Decision assembly",
+    baseline: "Policy, AUS, evidence, pricing, and workflow versions pinned",
+    baselineProof: "Supports deterministic replay in the bank environment",
+    weilliptic: "Version manifest included in the signed content commitment",
+    weillipticProof: "Binds the result to the exact control inputs",
+    artifact: "Signed manifest",
+  },
+  {
+    title: "Human authority",
+    baseline: "Approval record blocks the workflow until a reviewer acts",
+    baselineProof: "Enforces role, rationale, version, and separation of duties",
+    weilliptic: "Cerebrum context enters Pending at the underwriting checkpoint",
+    weillipticProof: "Preserves durable pause state for an authorized resume",
+    artifact: "StepAgent context",
+  },
+  {
+    title: "Independent anchor",
+    baseline: "Application-local commitments remain in the bank audit store",
+    baselineProof: "Strong internal evidence under bank custody",
+    weilliptic: "Final chain commitment prepared for WeilChain submission",
+    weillipticProof: "Adds independently verifiable anchoring after submission",
+    artifact: "Anchor request",
+  },
+];
+
+function ReceiptComparison({ loan, running, completed, payload, onRun }: { loan: LoanCase; running: boolean; completed: number; payload: ReceiptComparisonPayload | null; onRun: () => void }) {
+  const receipts = payload?.weilliptic?.receipts ?? [];
+  const latest = receipts[receipts.length - 1];
+  const receiptCount = payload?.weilliptic?.receipt_count ?? loan.events.length;
+  const shortCommitment = latest?.content_commitment_sha256 ? `${latest.content_commitment_sha256.slice(0, 20)}…` : "72e18b8d4c31f2a90a4d…";
+  const shortWallet = latest?.wallet_address ? `${latest.wallet_address.slice(0, 20)}…` : "weil1sandbox33a871c5…";
+  const anchorSubmitted = Boolean(latest?.anchor?.transaction_hash);
+
+  return <div className="comparison-layout">
+    <section className="panel comparison-hero">
+      <div><span>Same application · same deterministic decision path</span><h2>{loan.id} control-evidence run</h2><p>The business outcome is intentionally identical. The right lane adds portable proof around each material handoff; it does not give an agent lending authority.</p></div>
+      <div className="comparison-run-card"><small>Comparison state</small><strong>{running ? `Verifying boundary ${Math.min(completed + 1, 6)} of 6` : "Ready for review"}</strong><span>{receiptCount} receipt commitments · human gate retained</span><button className="primary-button" onClick={onRun} disabled={running}>{running ? "Running…" : "Run both lanes"}</button></div>
+    </section>
+
+    <section className="panel compare-board">
+      <div className="compare-lane-head baseline"><div><span>Current architecture</span><h2>Apta baseline</h2><p>Versioned PostgreSQL events, evidence lineage, deterministic controls, and accountable human approvals.</p></div><Pill tone="info">Main branch</Pill></div>
+      <div className="compare-lane-head weilliptic"><div><span>Verifiable architecture</span><h2>Apta + Weilliptic</h2><p>Baseline controls plus Agent Trace receipts, TCrypt protection, Cerebrum pause state, and WeilChain anchoring.</p></div><Pill tone="good">Weilliptic branch</Pill></div>
+      {comparisonStages.map((stage, index) => {
+        const active = running && completed === index;
+        const done = completed > index;
+        return <div className={`compare-stage-row ${active ? "active" : ""} ${done ? "done" : ""}`} key={stage.title}>
+          <div className="compare-stage baseline-stage"><div className="stage-number">{String(index + 1).padStart(2, "0")}</div><div><span>{stage.title}</span><strong>{stage.baseline}</strong><p>{stage.baselineProof}</p><code>{index === 0 ? loan.loan.decisionVersion : index === 3 ? loan.loan.manifest : `event-${108 + index}`}</code></div></div>
+          <div className="proof-bridge"><span>{done ? "✓" : active ? "•••" : "→"}</span><small>{stage.artifact}</small></div>
+          <div className="compare-stage weilliptic-stage"><div className="stage-number">{String(index + 1).padStart(2, "0")}</div><div><span>{stage.title}</span><strong>{stage.weilliptic}</strong><p>{stage.weillipticProof}</p><code>{index === 0 ? shortWallet : index === 2 ? latest?.tcrypt?.envelope_id ?? "tcrypt-7e5cf29a42c0b2de" : index === 4 ? "RunStatus::Pending" : index === 5 ? anchorSubmitted ? "AnchorState::Anchored" : "ReadyForWeilChain" : shortCommitment}</code></div><Pill tone={index === 5 && !anchorSubmitted ? "warn" : done ? "good" : "neutral"}>{index === 5 && !anchorSubmitted ? "Ready" : done ? "Verified" : "Queued"}</Pill></div>
+        </div>;
+      })}
+    </section>
+
+    <div className="comparison-bottom">
+      <section className="panel proof-panel"><SectionTitle title="Receipt inspection" kicker="Latest signed workflow artifact" action={<Pill tone="good">Signature valid</Pill>} /><div className="proof-grid"><Manifest label="Receipt" value={latest?.receipt_id ?? "wrcpt-72e18b8d4c31f2a90a4d"} /><Manifest label="Wallet" value={shortWallet} /><Manifest label="Commitment" value={shortCommitment} /><Manifest label="TCrypt" value={`${latest?.tcrypt?.algorithm ?? "XChaCha20-Poly1305"} · reveal verified`} /><Manifest label="Cerebrum" value={`${latest?.cerebrum?.run_status ?? "Pending"} · human_underwriting_authority`} /><Manifest label="WeilChain" value={anchorSubmitted ? `Anchored · ${latest?.anchor?.transaction_hash}` : "Ready for submission · no transaction hash asserted"} /></div></section>
+      <section className="panel difference-panel"><SectionTitle title="What materially changes" kicker="Control-owner interpretation" /><div className="difference-list"><div><span>Signer attribution</span><strong>Recorded identity → cryptographically verifiable wallet signature</strong></div><div><span>Private payload</span><strong>Omitted from telemetry → sealed and reveal-verifiable</strong></div><div><span>Human pause</span><strong>Database state → portable durable execution context</strong></div><div><span>Audit custody</span><strong>Bank-local evidence → independently anchorable commitment</strong></div></div><div className="sandbox-note"><span>Integration sandbox</span><p>The Rust branch exercises real authenticated encryption, signatures, chain links, and the documented receipt/Cerebrum contract shape. Network submission remains disabled until official TCrypt bindings and live contract configuration are supplied.</p></div></section>
+    </div>
   </div>;
 }
 

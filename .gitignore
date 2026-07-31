@@ -5,6 +5,7 @@
 .DS_Store
 /artifacts/
 /tmp/
+*.wc
 /web/node_modules/
 /web/dist/
 /web/.vinext/

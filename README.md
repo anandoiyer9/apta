@@ -16,6 +16,7 @@ The banker-facing demo follows **retail conventional purchase** cases across con
 - PostgreSQL JSONB snapshots, append-only safe audit events, and automatic migrations; an in-memory seeded mode runs without infrastructure.
 - Axum REST endpoints and a server-sent-event stream for redacted case activity.
 - A responsive mortgage operations workbench with pipeline, loan workspace, workflow map, evidence graph, approval center, compliance/delivery console, and under-the-hood event wire.
+- On the `weilliptic` branch, a side-by-side trust comparison with signed Agent Trace commitments, a TCrypt adapter boundary, Cerebrum-compatible human pause state, and honest WeilChain anchor readiness.
 - Offline, deterministic synthetic scenarios—no third-party credentials or model spend required.
 - No voice, phone, microphone, audio, speech, or conversational primary-agent surface.
 
@@ -91,6 +92,8 @@ docker compose up --build
 | `GET` | `/api/applications/{id}` | Complete synthetic case workspace |
 | `POST` | `/api/applications/{id}/run` | Concurrent deterministic constellation replay |
 | `POST` | `/api/applications/{id}/approvals` | Versioned human approval command |
+| `GET` | `/api/weilliptic/status` | Receipt, Cerebrum, TCrypt-adapter, and live-configuration boundary |
+| `GET` | `/api/applications/{id}/receipt-comparison` | Baseline audit evidence and locally verified Weilliptic receipt chain |
 | `GET` | `/api/events` | Redacted SSE event stream |
 
 ## Repository map
@@ -100,6 +103,8 @@ apps/api/                 Axum HTTP/SSE control plane
 crates/domain/            Mortgage types and explicit state machine
 crates/orchestrator/      Specialist contracts, replay, gates, approvals
 crates/storage/           In-memory and PostgreSQL repositories
+crates/weilliptic/        Receipt, signature, TCrypt, Cerebrum, and anchor adapters
+interfaces/               WIDL contract surface for the pausable mortgage StepAgent
 migrations/               PostgreSQL schema migrations
 web/                      Non-voice mortgage operations workbench
 fixtures/synthetic/       Synthetic-only scenario boundary
@@ -118,6 +123,8 @@ npm run lint
 ```
 
 The key design documents are [core demo](docs/core-demo.md), [mortgage workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), and [Charaka lineage](docs/charaka-lineage.md).
+
+Use [branch comparison](docs/branch-comparison.md) to run `main` and `weilliptic` together. The [Weilliptic integration notes](docs/weilliptic-integration.md) distinguish implemented cryptographic proof from the live SDK and chain-submission boundary.
 
 The repository and Rust package identifiers retain the original `rina-nirnaya` / `rina-*` names to preserve history and avoid a disruptive package migration. Apta is the product/display identity.
 
