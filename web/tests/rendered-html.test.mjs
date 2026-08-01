@@ -41,7 +41,7 @@ test("server-renders the mortgage operations workbench", async () => {
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/i);
 });
 
-test("removes starter assets and keeps the core demo non-voice", async () => {
+test("keeps the live Weilliptic demo explicit, non-voice, and free of fabricated proof", async () => {
   const [css, page, layout, packageJson] = await Promise.all([
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
@@ -53,11 +53,13 @@ test("removes starter assets and keeps the core demo non-voice", async () => {
   assert.match(page, /Approval center/);
   assert.match(page, /Evidence graph/);
   assert.match(page, /No specialist can approve/);
-  assert.match(page, /Current architecture/);
-  assert.match(page, /Production pattern today/);
+  assert.match(page, /Weilliptic live setup required/);
+  assert.match(page, /Weilliptic live integration/);
   assert.match(page, /Airflow task \/ XCom/);
-  assert.match(page, /Plaintext at hop/);
-  assert.match(page, /Copied log remains structurally valid/);
+  assert.match(page, /TCrypt not invoked/);
+  assert.match(page, /No fabricated receipt/);
+  assert.match(page, /Official WADK WeilClient::audit/);
+  assert.doesNotMatch(page, /tcrypt:v1|wrcpt-/i);
   assert.doesNotMatch(page, /microphone|speech-to-text|text-to-speech|voice agent/i);
   assert.match(css, /--navy-950/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);

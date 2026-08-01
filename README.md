@@ -18,6 +18,7 @@ The banker-facing demo follows **retail conventional purchase** cases across con
 - A responsive mortgage operations workbench with pipeline, loan workspace, workflow map, evidence graph, approval center, compliance/delivery console, and under-the-hood event wire.
 - Offline, deterministic synthetic scenarios—no third-party credentials or model spend required.
 - No voice, phone, microphone, audio, speech, or conversational primary-agent surface.
+- On `weilliptic-live`, official pinned WADK audit submission, a deployable mortgage-specific Cerebrum StepAgent, live capability reporting, and fail-closed handling when Weilliptic configuration is absent.
 
 ## Product boundary
 
@@ -87,7 +88,7 @@ docker compose up --build
 5. Select **Run controlled replay**. Independent specialists execute concurrently, Rust applies effects, the previous DU/decision snapshot is invalidated, and the current package stops at a human gate.
 6. In **Approval center**, review actual factors, unresolved warnings, policy/AUS/evidence versions, authority, and separation-of-duties checks. Return, escalate, or authorize conditional approval with a required rationale.
 7. In **Compliance**, show TRID and valuation clocks, the changed-circumstance review, rate lock, pre-funding/post-close QC, HMDA, UCD, ULDD, saleability, and servicing readiness.
-8. Finish in **Under the hood**. On `main`, show how protected infrastructure can still hand readable synthetic PII between authorized runtimes and retain conventional operator-custodied logs. In the `weilliptic` deployment, show the same hops as TCrypt envelopes with signed, linked receipts, then run the same controlled tamper challenge.
+8. Finish in **Under the hood**. On `main`, show how protected infrastructure can still hand readable synthetic PII between authorized runtimes and retain conventional operator-custodied logs. On `weilliptic-live`, show only the WADK submissions and Cerebrum transactions actually returned by the API. TCrypt remains visibly blocked until its authoritative interface is supplied.
 
 For the two-browser presentation, use the exact commands and narration in the [dual-instance video demo runbook](docs/video-demo-runbook.md).
 
@@ -102,6 +103,10 @@ For the two-browser presentation, use the exact commands and narration in the [d
 | `POST` | `/api/applications/{id}/run` | Concurrent deterministic constellation replay |
 | `POST` | `/api/applications/{id}/approvals` | Versioned human approval command |
 | `GET` | `/api/events` | Redacted SSE event stream |
+| `GET` | `/api/weilliptic/status` | Live SDK, wallet, Cerebrum, and TCrypt capability state |
+| `POST` | `/api/applications/{id}/weilliptic/run` | Replay plus genuine WADK/Cerebrum proof attempts |
+| `POST` | `/api/applications/{id}/weilliptic/approvals` | Human decision plus Cerebrum resume and audit attempt |
+| `GET` | `/api/applications/{id}/weilliptic/proof` | Current-process live proof record |
 
 ## Repository map
 
@@ -110,6 +115,9 @@ apps/api/                 Axum HTTP/SSE control plane
 crates/domain/            Mortgage types and explicit state machine
 crates/orchestrator/      Specialist contracts, replay, gates, approvals
 crates/storage/           In-memory and PostgreSQL repositories
+crates/weilliptic/        Official WADK live client boundary; no sandbox fallback
+applets/                  Deployable Apta Cerebrum StepAgent + WIDL
+vendor/weilliptic-wadk/   Pinned official Weilliptic public WADK submodule
 migrations/               PostgreSQL schema migrations
 web/                      Non-voice mortgage operations workbench
 fixtures/synthetic/       Synthetic-only scenario boundary
@@ -121,13 +129,13 @@ docs/                     Architecture, workflow, security, and roadmap
 ```bash
 cargo fmt --check
 cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --no-deps -- -D warnings
 cd web
 npm test
 npm run lint
 ```
 
-The key design documents are [core demo](docs/core-demo.md), [mortgage workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), [dual-instance video demo](docs/video-demo-runbook.md), and [Charaka lineage](docs/charaka-lineage.md).
+The key design documents are [core demo](docs/core-demo.md), [mortgage workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), [live Weilliptic integration](docs/weilliptic-live-integration.md), [dual-instance video demo](docs/video-demo-runbook.md), and [Charaka lineage](docs/charaka-lineage.md).
 
 The repository and Rust package identifiers retain the original `rina-nirnaya` / `rina-*` names to preserve history and avoid a disruptive package migration. Apta is the product/display identity.
 

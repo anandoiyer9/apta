@@ -1,0 +1,3 @@
+[submodule "vendor/weilliptic-wadk"]
+	path = vendor/weilliptic-wadk
+	url = https://github.com/weilliptic-public/wadk.git

@@ -1,4 +1,5 @@
 /target/
+/applets/*/target/
 /.env
 /.idea/
 /.vscode/
@@ -9,3 +10,8 @@
 /web/dist/
 /web/.vinext/
 /web/.wrangler/
+
+# Weilliptic wallets and locally generated deployment material must never be committed.
+*.wc
+*.xprv
+/weilliptic-local/
