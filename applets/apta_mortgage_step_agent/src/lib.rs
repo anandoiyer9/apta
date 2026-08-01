@@ -83,10 +83,11 @@ impl StepAgent for AptaMortgageStepAgent {
     #[query]
     async fn run(
         &self,
-        _namespace: String,
-        _flow_id: String,
+        namespace: String,
+        flow_id: String,
         execution_context: ExecutionContext,
     ) -> (RunStatus, ExecutionContext) {
+        let _ = (namespace, flow_id);
         run_control_flow(execution_context)
     }
 

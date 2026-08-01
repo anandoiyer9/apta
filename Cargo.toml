@@ -7,7 +7,11 @@ members = [
     "crates/storage",
     "crates/weilliptic",
 ]
-exclude = ["applets/apta_mortgage_step_agent", "vendor/weilliptic-wadk"]
+exclude = [
+    "applets/apta_mortgage_step_agent",
+    "vendor/weilliptic-wadk",
+    "vendor/weilliptic-wallet-patched",
+]
 
 [workspace.package]
 version = "0.1.0"

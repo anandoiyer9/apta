@@ -18,7 +18,7 @@ The banker-facing demo follows **retail conventional purchase** cases across con
 - A responsive mortgage operations workbench with pipeline, loan workspace, workflow map, evidence graph, approval center, compliance/delivery console, and under-the-hood event wire.
 - Offline, deterministic synthetic scenarios—no third-party credentials or model spend required.
 - No voice, phone, microphone, audio, speech, or conversational primary-agent surface.
-- On `weilliptic-live`, official pinned WADK audit submission, a deployable mortgage-specific Cerebrum StepAgent, live capability reporting, and fail-closed handling when Weilliptic configuration is absent.
+- On `weilliptic-live`, wallet-signed Weilliptic receipts with finalized block/batch/transaction evidence, live TCrypt mask/unmask handoffs, and a deployed mortgage-specific Cerebrum StepAgent that persists the human pause through FlowRegistry.
 
 ## Product boundary
 
@@ -88,7 +88,7 @@ docker compose up --build
 5. Select **Run controlled replay**. Independent specialists execute concurrently, Rust applies effects, the previous DU/decision snapshot is invalidated, and the current package stops at a human gate.
 6. In **Approval center**, review actual factors, unresolved warnings, policy/AUS/evidence versions, authority, and separation-of-duties checks. Return, escalate, or authorize conditional approval with a required rationale.
 7. In **Compliance**, show TRID and valuation clocks, the changed-circumstance review, rate lock, pre-funding/post-close QC, HMDA, UCD, ULDD, saleability, and servicing readiness.
-8. Finish in **Under the hood**. On `main`, show how protected infrastructure can still hand readable synthetic PII between authorized runtimes and retain conventional operator-custodied logs. On `weilliptic-live`, show only the WADK submissions and Cerebrum transactions actually returned by the API. TCrypt remains visibly blocked until its authoritative interface is supplied.
+8. Finish in **Under the hood**. On `main`, show how protected infrastructure can still hand readable synthetic PII between authorized runtimes and retain conventional operator-custodied logs. On `weilliptic-live`, show the live TCrypt tokens and round-trip commitments, the Cerebrum `Pending → Done` authority flow, and a selected wallet-signed receipt with its predecessor, safe payload, block, batch, and transaction index.
 
 For the two-browser presentation, use the exact commands and narration in the [dual-instance video demo runbook](docs/video-demo-runbook.md).
 
@@ -104,7 +104,7 @@ For the two-browser presentation, use the exact commands and narration in the [d
 | `POST` | `/api/applications/{id}/approvals` | Versioned human approval command |
 | `GET` | `/api/events` | Redacted SSE event stream |
 | `GET` | `/api/weilliptic/status` | Live SDK, wallet, Cerebrum, and TCrypt capability state |
-| `POST` | `/api/applications/{id}/weilliptic/run` | Replay plus genuine WADK/Cerebrum proof attempts |
+| `POST` | `/api/applications/{id}/weilliptic/run` | Replay plus live TCrypt, receipt, and Cerebrum evidence |
 | `POST` | `/api/applications/{id}/weilliptic/approvals` | Human decision plus Cerebrum resume and audit attempt |
 | `GET` | `/api/applications/{id}/weilliptic/proof` | Current-process live proof record |
 
@@ -118,6 +118,7 @@ crates/storage/           In-memory and PostgreSQL repositories
 crates/weilliptic/        Official WADK live client boundary; no sandbox fallback
 applets/                  Deployable Apta Cerebrum StepAgent + WIDL
 vendor/weilliptic-wadk/   Pinned official Weilliptic public WADK submodule
+vendor/weilliptic-wallet-patched/  Bounded, documented WADK 0.1.4 compatibility patch
 migrations/               PostgreSQL schema migrations
 web/                      Non-voice mortgage operations workbench
 fixtures/synthetic/       Synthetic-only scenario boundary

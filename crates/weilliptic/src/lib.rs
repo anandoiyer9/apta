@@ -20,14 +20,15 @@ use weil_wallet::{
 
 pub const WADK_SOURCE: &str = "https://github.com/weilliptic-public/wadk";
 pub const WADK_PIN: &str = "f919974d94ada6f42c30b14f87fb5c3827741afd";
-pub const RECEIPT_METHOD: &str = "weil_wallet::WeilClient::audit";
+pub const RECEIPT_METHOD: &str = "weil_wallet::WeilClient::audit_with_result";
+pub const TCRYPT_METHOD: &str = "TCrypt::mask / TCrypt::unmask";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IntegrationMode {
     NotConfigured,
     PartiallyConfigured,
-    ReceiptAndCerebrumLive,
+    AllLiveVerified,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -53,6 +54,9 @@ pub struct IntegrationStatus {
     pub sdk_pin: &'static str,
     pub sandbox_fallback: bool,
     pub wallet_address: Option<String>,
+    pub step_agent_contract_id: Option<String>,
+    pub flow_registry_contract_id: Option<String>,
+    pub tcrypt_contract_id: Option<String>,
     pub receipts: CapabilityStatus,
     pub cerebrum: CapabilityStatus,
     pub tcrypt: CapabilityStatus,
@@ -65,6 +69,7 @@ struct LiveConfig {
     wallet_format: WalletFormat,
     step_agent_contract_id: Option<String>,
     flow_registry_contract_id: Option<String>,
+    tcrypt_contract_id: Option<String>,
     namespace: String,
 }
 
@@ -95,6 +100,7 @@ impl LiveConfig {
             wallet_format,
             step_agent_contract_id: non_empty_env("WEILLIPTIC_STEP_AGENT_CONTRACT_ID"),
             flow_registry_contract_id: non_empty_env("WEILLIPTIC_FLOW_REGISTRY_CONTRACT_ID"),
+            tcrypt_contract_id: non_empty_env("WEILLIPTIC_TCRYPT_CONTRACT_ID"),
             namespace: non_empty_env("WEILLIPTIC_CEREBRUM_NAMESPACE")
                 .unwrap_or_else(|| "apta-mortgage".into()),
         })
@@ -151,8 +157,13 @@ impl WeillipticRuntime {
             .live
             .as_ref()
             .is_some_and(|live| live.cerebrum_verified.load(Ordering::Relaxed));
-        let mode = if receipts_verified && cerebrum_verified {
-            IntegrationMode::ReceiptAndCerebrumLive
+        let tcrypt_configured = self.live.as_ref().is_some_and(|live| live.tcrypt.is_some());
+        let tcrypt_verified = self
+            .live
+            .as_ref()
+            .is_some_and(|live| live.tcrypt_verified.load(Ordering::Relaxed));
+        let mode = if receipts_verified && cerebrum_verified && tcrypt_verified {
+            IntegrationMode::AllLiveVerified
         } else if receipts_configured || cerebrum_configured {
             IntegrationMode::PartiallyConfigured
         } else {
@@ -164,6 +175,18 @@ impl WeillipticRuntime {
             sdk_pin: WADK_PIN,
             sandbox_fallback: false,
             wallet_address,
+            step_agent_contract_id: self
+                .live
+                .as_ref()
+                .and_then(|live| live.step_agent_contract_id.clone()),
+            flow_registry_contract_id: self
+                .live
+                .as_ref()
+                .and_then(|live| live.flow_registry_contract_id.clone()),
+            tcrypt_contract_id: self
+                .live
+                .as_ref()
+                .and_then(|live| live.tcrypt_contract_id.clone()),
             receipts: CapabilityStatus {
                 state: if receipts_configured {
                     CapabilityState::Configured
@@ -173,7 +196,8 @@ impl WeillipticRuntime {
                 live_verified: receipts_verified,
                 implementation: RECEIPT_METHOD.into(),
                 detail: if receipts_verified {
-                    "At least one audit submission was acknowledged in this API process.".into()
+                    "At least one signed audit receipt returned WeilChain transaction evidence in this API process."
+                        .into()
                 } else if receipts_configured {
                     "Wallet loaded; no audit submission has yet been acknowledged in this API process."
                         .into()
@@ -199,11 +223,23 @@ impl WeillipticRuntime {
                 },
             },
             tcrypt: CapabilityStatus {
-                state: CapabilityState::Blocked,
-                live_verified: false,
-                implementation: "No substitute implementation".into(),
-                detail: "Authoritative TCrypt WIDL or SDK is not present in the public Weilliptic documentation; Apta refuses to relabel local encryption as TCrypt."
-                    .into(),
+                state: if tcrypt_configured {
+                    CapabilityState::Configured
+                } else {
+                    CapabilityState::NotConfigured
+                },
+                live_verified: tcrypt_verified,
+                implementation: TCRYPT_METHOD.into(),
+                detail: if tcrypt_verified {
+                    "A live TCrypt mask/unmask round trip succeeded through the deployed applet."
+                        .into()
+                } else if tcrypt_configured {
+                    "The published TCrypt WIDL is bound; no mask/unmask handoff has completed in this API process."
+                        .into()
+                } else {
+                    "Set WEILLIPTIC_TCRYPT_CONTRACT_ID to the deployed TCrypt applet whose published WIDL exposes mask and unmask."
+                        .into()
+                },
             },
             startup_error: self.startup_error.clone(),
         }
@@ -215,6 +251,7 @@ impl WeillipticRuntime {
         workflow_version: &str,
         policy_version: &str,
         evidence_manifest: &str,
+        previous_receipt_sha256: Option<&str>,
         event: &TimelineEvent,
     ) -> Result<AuditSubmission, LiveError> {
         let live = self.live()?;
@@ -223,6 +260,7 @@ impl WeillipticRuntime {
             workflow_version,
             policy_version,
             evidence_manifest,
+            previous_receipt_sha256,
             event,
         );
         live.audit(payload).await
@@ -247,6 +285,13 @@ impl WeillipticRuntime {
         self.live()?.get_context(flow_id).await
     }
 
+    pub async fn protect_handoff(
+        &self,
+        input: TcryptHandoffInput,
+    ) -> Result<TcryptProtectedHandoff, LiveError> {
+        self.live()?.protect_handoff(input).await
+    }
+
     fn live(&self) -> Result<&LiveWeilliptic, LiveError> {
         self.live.as_deref().ok_or_else(|| {
             LiveError::NotConfigured(
@@ -263,6 +308,7 @@ fn agent_trace_payload(
     workflow_version: &str,
     policy_version: &str,
     evidence_manifest: &str,
+    previous_receipt_sha256: Option<&str>,
     event: &TimelineEvent,
 ) -> AgentTracePayload {
     AgentTracePayload {
@@ -275,6 +321,7 @@ fn agent_trace_payload(
         workflow_version: workflow_version.into(),
         policy_version: policy_version.into(),
         evidence_manifest_sha256: evidence_manifest.into(),
+        previous_receipt_sha256: previous_receipt_sha256.map(str::to_owned),
         safe_effect: SafeEffect {
             title_sha256: sha256_hex(event.title.as_bytes()),
             status: format!("{:?}", event.status).to_ascii_lowercase(),
@@ -289,11 +336,19 @@ struct LiveWeilliptic {
     wallet_address: String,
     audit_verified: AtomicBool,
     cerebrum_verified: AtomicBool,
+    tcrypt_verified: AtomicBool,
+    step_agent_contract_id: Option<String>,
+    flow_registry_contract_id: Option<String>,
+    tcrypt_contract_id: Option<String>,
     cerebrum: Option<CerebrumClient>,
+    tcrypt: Option<TcryptClient>,
 }
 
 impl LiveWeilliptic {
     fn new(config: LiveConfig) -> Result<Self, LiveError> {
+        let step_agent_contract_id = config.step_agent_contract_id.clone();
+        let flow_registry_contract_id = config.flow_registry_contract_id.clone();
+        let tcrypt_contract_id = config.tcrypt_contract_id.clone();
         let wallet = load_wallet(&config)?;
         let wallet_address = wallet.get_address().to_string();
         let client = WeilClient::new(wallet.clone(), None)
@@ -327,34 +382,62 @@ impl LiveWeilliptic {
         } else {
             None
         };
+        let tcrypt = config
+            .tcrypt_contract_id
+            .as_deref()
+            .map(|address| {
+                ContractId::new(address.to_string())
+                    .map(|contract_id| TcryptClient {
+                        contract: client.to_contract_client(contract_id),
+                    })
+                    .map_err(|error| {
+                        LiveError::Configuration(format!("invalid TCrypt contract id: {error:?}"))
+                    })
+            })
+            .transpose()?;
         Ok(Self {
             client,
             wallet_address,
             audit_verified: AtomicBool::new(false),
             cerebrum_verified: AtomicBool::new(false),
+            tcrypt_verified: AtomicBool::new(false),
+            step_agent_contract_id,
+            flow_registry_contract_id,
+            tcrypt_contract_id,
             cerebrum,
+            tcrypt,
         })
     }
 
     async fn audit(&self, payload: AgentTracePayload) -> Result<AuditSubmission, LiveError> {
         let serialized = serde_json::to_string(&payload)?;
         let payload_sha256 = sha256_hex(serialized.as_bytes());
-        self.client
-            .audit(serialized)
+        let result = self
+            .client
+            .audit_with_result(serialized)
             .await
             .map_err(|error| LiveError::WeilChain(error.to_string()))?;
+        let chain = ChainExecution::from_result(&result);
+        let chain_receipt_id = format!(
+            "{}:{}:{}",
+            result.block_height, result.batch_id, result.tx_idx
+        );
         self.audit_verified.store(true, Ordering::Relaxed);
         Ok(AuditSubmission {
             event_sequence: payload.event_sequence,
-            event_kind: payload.event_kind,
-            actor_ref_sha256: payload.actor_ref_sha256,
+            event_kind: payload.event_kind.clone(),
+            actor_ref_sha256: payload.actor_ref_sha256.clone(),
             wallet_address: self.wallet_address.clone(),
-            payload_sha256,
+            previous_receipt_sha256: payload.previous_receipt_sha256.clone(),
+            receipt_sha256: payload_sha256,
+            receipt: payload,
             submitted_at: Utc::now().to_rfc3339(),
             sdk_method: RECEIPT_METHOD.into(),
-            state: AuditSubmissionState::Submitted,
-            chain_receipt_id: None,
-            note: "The current Rust audit SDK acknowledges submission but does not return a transaction identifier; inspect the auditor history by wallet address."
+            state: AuditSubmissionState::Recorded,
+            chain_receipt_id,
+            chain,
+            explorer_url: "https://marauder.weilliptic.ai".into(),
+            note: "Signed receipt recorded through the WeilChain auditor applet; transaction evidence returned by the blocking WADK call."
                 .into(),
         })
     }
@@ -389,6 +472,18 @@ impl LiveWeilliptic {
         })?;
         client.get_context(flow_id).await
     }
+
+    async fn protect_handoff(
+        &self,
+        input: TcryptHandoffInput,
+    ) -> Result<TcryptProtectedHandoff, LiveError> {
+        let client = self.tcrypt.as_ref().ok_or_else(|| {
+            LiveError::NotConfigured("WEILLIPTIC_TCRYPT_CONTRACT_ID is required".into())
+        })?;
+        let protected = client.protect(input).await?;
+        self.tcrypt_verified.store(true, Ordering::Relaxed);
+        Ok(protected)
+    }
 }
 
 fn load_wallet(config: &LiveConfig) -> Result<Wallet, LiveError> {
@@ -406,10 +501,166 @@ fn load_wallet(config: &LiveConfig) -> Result<Wallet, LiveError> {
     result.map_err(|error| LiveError::Wallet(format!("wallet export could not be loaded: {error}")))
 }
 
+struct TcryptClient {
+    contract: weil_wallet::WeilContractClient,
+}
+
+impl TcryptClient {
+    async fn protect(
+        &self,
+        input: TcryptHandoffInput,
+    ) -> Result<TcryptProtectedHandoff, LiveError> {
+        let plaintext = serde_json::to_string(&input.payload)?;
+        let plaintext_sha256 = sha256_hex(plaintext.as_bytes());
+        let mut protected_object = input.payload.as_object().cloned().ok_or_else(|| {
+            LiveError::ContractResult("TCrypt handoff payload must be a JSON object".into())
+        })?;
+        let mut field_protections = Vec::with_capacity(input.protected_fields.len());
+
+        for field_name in &input.protected_fields {
+            let value = protected_object.get(field_name).ok_or_else(|| {
+                LiveError::ContractResult(format!(
+                    "TCrypt protected field '{field_name}' is absent from the handoff"
+                ))
+            })?;
+            let field_plaintext = match value {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            let mask_result = self
+                .contract
+                .execute(
+                    "mask".into(),
+                    json!({ "text": &field_plaintext }).to_string(),
+                    Some(true),
+                    Some(false),
+                )
+                .await
+                .map_err(|error| LiveError::WeilChain(error.to_string()))?;
+            let token: TcryptMaskToken = decode_tcrypt_service_result(&mask_result.txn_result)?;
+            let location = token
+                .persist_id
+                .rsplit_once('_')
+                .and_then(|(_, suffix)| suffix.parse::<u32>().ok())
+                .ok_or_else(|| {
+                    LiveError::ContractResult(
+                        "TCrypt mask response did not include a numeric location".into(),
+                    )
+                })?;
+            let unmask_result = self
+                .contract
+                .execute(
+                    "unmask".into(),
+                    json!({ "hash": &token.cipher_key, "location": location }).to_string(),
+                    Some(true),
+                    Some(false),
+                )
+                .await
+                .map_err(|error| LiveError::WeilChain(error.to_string()))?;
+            let recovered: String = decode_tcrypt_service_result(&unmask_result.txn_result)?;
+            let roundtrip_verified = recovered == field_plaintext;
+            if !roundtrip_verified {
+                return Err(LiveError::ContractResult(format!(
+                    "TCrypt round trip failed for protected field '{field_name}'"
+                )));
+            }
+
+            protected_object.insert(
+                field_name.clone(),
+                Value::String(token.tokenized_string.clone()),
+            );
+            field_protections.push(TcryptFieldProtection {
+                field: field_name.clone(),
+                tokenized_value: token.tokenized_string,
+                reference_commitment: sha256_hex(
+                    format!("{}:{}:{}", token.cipher_key, token.persist_id, token.path).as_bytes(),
+                ),
+                location,
+                roundtrip_verified,
+                mask_chain: ChainExecution::from_result(&mask_result),
+                unmask_chain: ChainExecution::from_result(&unmask_result),
+            });
+        }
+
+        let protected_json = serde_json::to_string(&Value::Object(protected_object))?;
+
+        Ok(TcryptProtectedHandoff {
+            sequence: input.sequence,
+            from_agent: input.from_agent,
+            to_agent: input.to_agent,
+            purpose: input.purpose,
+            protected_fields: input.protected_fields,
+            plaintext_sha256,
+            protected_sha256: sha256_hex(protected_json.as_bytes()),
+            protected_json,
+            field_protections,
+            roundtrip_verified: true,
+            method: TCRYPT_METHOD.into(),
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct TcryptMaskToken {
+    tokenized_string: String,
+    cipher_key: String,
+    persist_id: String,
+    path: String,
+}
+
+fn decode_tcrypt_service_result<T: DeserializeOwned>(raw: &str) -> Result<T, LiveError> {
+    let service_json: String = decode_contract_result(raw)?;
+    let mut service_value: Value = serde_json::from_str(&service_json)?;
+    if let Some(error) = service_value.get_mut("Err").map(Value::take) {
+        return Err(LiveError::ContractResult(error.to_string()));
+    }
+    let value = service_value
+        .get_mut("Ok")
+        .map(Value::take)
+        .ok_or(LiveError::ContractResult(service_json))?;
+    serde_json::from_value(value).map_err(Into::into)
+}
+
 struct CerebrumClient {
     contract: weil_wallet::WeilContractClient,
     flow_registry: FlowRegistryClient,
     namespace: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct TcryptHandoffInput {
+    pub sequence: u32,
+    pub from_agent: String,
+    pub to_agent: String,
+    pub purpose: String,
+    pub protected_fields: Vec<String>,
+    pub payload: Value,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct TcryptProtectedHandoff {
+    pub sequence: u32,
+    pub from_agent: String,
+    pub to_agent: String,
+    pub purpose: String,
+    pub protected_fields: Vec<String>,
+    pub plaintext_sha256: String,
+    pub protected_sha256: String,
+    pub protected_json: String,
+    pub field_protections: Vec<TcryptFieldProtection>,
+    pub roundtrip_verified: bool,
+    pub method: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct TcryptFieldProtection {
+    pub field: String,
+    pub tokenized_value: String,
+    pub reference_commitment: String,
+    pub location: u32,
+    pub roundtrip_verified: bool,
+    pub mask_chain: ChainExecution,
+    pub unmask_chain: ChainExecution,
 }
 
 impl CerebrumClient {
@@ -422,7 +673,7 @@ impl CerebrumClient {
             "execution_context": context,
         });
         let (status, context, chain) = self.execute_transition("run", args).await?;
-        self.persist_transition(&flow_id, &status, &context).await?;
+        let flow_registry_chain = self.persist_transition(&flow_id, &status, &context).await?;
         Ok(CerebrumTransition {
             namespace: self.namespace.clone(),
             flow_id,
@@ -430,6 +681,7 @@ impl CerebrumClient {
             status,
             context,
             context_attachment_chain: None,
+            flow_registry_chain,
             chain,
         })
     }
@@ -464,7 +716,7 @@ impl CerebrumClient {
             "flow_id": flow_id,
         });
         let (status, context, chain) = self.execute_transition("resume", resume_args).await?;
-        self.persist_transition(flow_id, &status, &context).await?;
+        let flow_registry_chain = self.persist_transition(flow_id, &status, &context).await?;
         Ok(CerebrumTransition {
             namespace: self.namespace.clone(),
             flow_id: flow_id.into(),
@@ -472,6 +724,7 @@ impl CerebrumClient {
             status,
             context,
             context_attachment_chain: Some(context_attachment_chain),
+            flow_registry_chain,
             chain,
         })
     }
@@ -514,23 +767,29 @@ impl CerebrumClient {
         flow_id: &str,
         status: &RunStatus,
         context: &ExecutionContext,
-    ) -> Result<(), LiveError> {
+    ) -> Result<Option<ChainExecution>, LiveError> {
         match status {
-            RunStatus::Pending | RunStatus::Continue => self
-                .flow_registry
-                .persist_execution_context(
-                    self.namespace.clone(),
-                    flow_id.into(),
-                    serde_json::to_string(context)?,
-                )
-                .await
-                .map_err(|error| LiveError::WeilChain(error.to_string())),
-            RunStatus::Done => self
-                .flow_registry
-                .delete_context(self.namespace.clone(), flow_id.into())
-                .await
-                .map_err(|error| LiveError::WeilChain(error.to_string())),
-            RunStatus::Failed => Ok(()),
+            RunStatus::Pending | RunStatus::Continue => {
+                let result = self
+                    .flow_registry
+                    .persist_execution_context_with_result(
+                        self.namespace.clone(),
+                        flow_id.into(),
+                        serde_json::to_string(context)?,
+                    )
+                    .await
+                    .map_err(|error| LiveError::WeilChain(error.to_string()))?;
+                Ok(Some(ChainExecution::from_result(&result)))
+            }
+            RunStatus::Done => {
+                let result = self
+                    .flow_registry
+                    .delete_context_with_result(self.namespace.clone(), flow_id.into())
+                    .await
+                    .map_err(|error| LiveError::WeilChain(error.to_string()))?;
+                Ok(Some(ChainExecution::from_result(&result)))
+            }
+            RunStatus::Failed => Ok(None),
         }
     }
 }
@@ -546,6 +805,7 @@ pub struct AgentTracePayload {
     pub workflow_version: String,
     pub policy_version: String,
     pub evidence_manifest_sha256: String,
+    pub previous_receipt_sha256: Option<String>,
     pub safe_effect: SafeEffect,
     pub restricted_payload: String,
 }
@@ -560,7 +820,7 @@ pub struct SafeEffect {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AuditSubmissionState {
-    Submitted,
+    Recorded,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -569,11 +829,15 @@ pub struct AuditSubmission {
     pub event_kind: String,
     pub actor_ref_sha256: String,
     pub wallet_address: String,
-    pub payload_sha256: String,
+    pub previous_receipt_sha256: Option<String>,
+    pub receipt_sha256: String,
+    pub receipt: AgentTracePayload,
     pub submitted_at: String,
     pub sdk_method: String,
     pub state: AuditSubmissionState,
-    pub chain_receipt_id: Option<String>,
+    pub chain_receipt_id: String,
+    pub chain: ChainExecution,
+    pub explorer_url: String,
     pub note: String,
 }
 
@@ -700,6 +964,7 @@ pub struct CerebrumTransition {
     pub status: RunStatus,
     pub context: ExecutionContext,
     pub context_attachment_chain: Option<ChainExecution>,
+    pub flow_registry_chain: Option<ChainExecution>,
     pub chain: ChainExecution,
 }
 
@@ -812,13 +1077,21 @@ mod tests {
             evidence_ids: vec!["ev-income".into()],
             receipt_sha256_short: "local".into(),
         };
-        let payload = agent_trace_payload("app-1", "workflow@1", "policy@1", "manifest", &event);
+        let payload = agent_trace_payload(
+            "app-1",
+            "workflow@1",
+            "policy@1",
+            "manifest",
+            Some("prior-receipt"),
+            &event,
+        );
         let serialized = serde_json::to_string(&payload).expect("payload");
         assert!(!serialized.contains("Meera"));
         assert!(!serialized.contains("561-24-7788"));
         assert!(!serialized.contains("27083"));
         assert!(serialized.contains("actor_ref_sha256"));
         assert!(serialized.contains("title_sha256"));
+        assert!(serialized.contains("prior-receipt"));
     }
 
     #[tokio::test]
@@ -830,7 +1103,11 @@ mod tests {
             "explicit live-test opt-in is required"
         );
         let runtime = WeillipticRuntime::from_environment();
-        assert!(runtime.status().startup_error.is_none());
+        let startup_error = runtime.status().startup_error;
+        assert!(
+            startup_error.is_none(),
+            "wallet startup failed: {startup_error:?}"
+        );
         let event = TimelineEvent {
             sequence: 1,
             occurred_at: Utc::now().to_rfc3339(),
@@ -848,12 +1125,51 @@ mod tests {
                 "apta-live-adapter@0.1.0",
                 "no-lending-policy",
                 "no-evidence-manifest",
+                None,
                 &event,
             )
             .await
             .expect("official audit SDK acknowledges submission");
-        assert_eq!(submission.state, AuditSubmissionState::Submitted);
+        assert_eq!(submission.state, AuditSubmissionState::Recorded);
         assert_eq!(submission.sdk_method, RECEIPT_METHOD);
-        assert!(submission.chain_receipt_id.is_none());
+        assert!(!submission.chain_receipt_id.is_empty());
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&submission).expect("serialize receipt proof")
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "invokes the deployed TCrypt applet; opt in with WEILLIPTIC_LIVE_TEST=1"]
+    async fn live_tcrypt_roundtrip() {
+        assert_eq!(
+            std::env::var("WEILLIPTIC_LIVE_TEST").as_deref(),
+            Ok("1"),
+            "explicit live-test opt-in is required"
+        );
+        let runtime = WeillipticRuntime::from_environment();
+        let protected = runtime
+            .protect_handoff(TcryptHandoffInput {
+                sequence: 1,
+                from_agent: "credit-agent".into(),
+                to_agent: "underwriting-agent".into(),
+                purpose: "eligibility.evaluate".into(),
+                protected_fields: vec!["applicant".into(), "ssn".into(), "fico".into()],
+                payload: json!({
+                    "applicant": "Avery Synthetic",
+                    "ssn": "561-24-7788",
+                    "fico": 742,
+                }),
+            })
+            .await
+            .expect("deployed TCrypt applet round trip succeeds");
+        assert!(protected.roundtrip_verified);
+        assert!(!protected.protected_json.contains("Avery Synthetic"));
+        assert!(!protected.protected_json.contains("561-24-7788"));
+        assert!(!protected.protected_json.contains("742"));
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&protected).expect("serialize TCrypt proof")
+        );
     }
 }

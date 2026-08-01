@@ -1,173 +1,109 @@
 # Live Weilliptic integration
 
-This branch contains a real Weilliptic integration boundary. It does not contain a local
-receipt signer, a local encryption substitute, or a sandbox fallback.
+This branch has three genuine Weilliptic paths and no local receipt, encryption, or chain fallback.
 
-## Capability truth table
-
-| Capability | Implementation | Current requirement |
+| Capability | Live implementation | Deployed reference |
 | --- | --- | --- |
-| Agent audit submissions | Official `weil_wallet::WeilClient::audit` | A readable Weilliptic wallet export |
-| Cerebrum durable control | StepAgent `run`, `get_context`, `attach_context`, and `resume`, plus FlowRegistry persistence | Deployed Apta StepAgent and FlowRegistry contract IDs |
-| TCrypt | Not implemented or simulated | Authoritative TCrypt SDK or WIDL and deployment details from Weilliptic |
+| Agent receipts | `weil_wallet::WeilClient::audit_with_result` | Weilliptic auditor resolved by WADK |
+| TCrypt payload protection | Published `mask` and `unmask` WIDL methods | `aaaaaa4sbtjfclyddx2oopt4ei5pqfh32gbld55ghgfnn47eqpugolvg5u` |
+| Cerebrum authority flow | Apta StepAgent `run`, `attach_context`, and `resume` | `aaaaaa7ww6b7cwikkb4xvrwc422dqbcnv6ghoox4qg26b7rqec7jztjmoe` |
+| Durable execution context | Cerebrum FlowRegistry persist/delete | `aaaaaa37gb2kcydvu3noq4kx7xkcl2afvogagun27agvckysosiy34ly7a` |
 
-The API exposes this exact state at `GET /api/weilliptic/status`. A capability is never
-called live merely because the UI is on the `weilliptic-live` branch.
+`GET /api/weilliptic/status` reports `live_verified: true` only after that capability completes a real call in the current API process. `sandbox_fallback` is always false.
 
-## Pinned SDK
+## Pinned SDK and compatibility boundary
 
-The official public WADK is a Git submodule at `vendor/weilliptic-wadk`, pinned to commit
-`f919974d94ada6f42c30b14f87fb5c3827741afd` from
-`https://github.com/weilliptic-public/wadk`.
+The official public WADK is pinned at commit `f919974d94ada6f42c30b14f87fb5c3827741afd` (tag `0.1.4`) in `vendor/weilliptic-wadk`.
 
-Initialize it after cloning or creating a worktree:
+WADK 0.1.4 does not expose all transaction evidence needed by this demo for the supplied single-account export. `vendor/weilliptic-wallet-patched` is a bounded copy of that exact pin. `APTA_PATCHES.md` records its four changes:
 
-```bash
-git submodule update --init --recursive
-```
+1. use the wallet's minted 36-byte address in transaction headers;
+2. retain HTTP error status and body;
+3. add blocking `audit_with_result` while leaving upstream `audit` unchanged; and
+4. add FlowRegistry `*_with_result` variants that return the already-received `TransactionResult`.
 
-The API never places applicant names, SSNs, income, credit, property facts, document
-content, or reviewer rationale in the auditor payload. It submits opaque application
-references, versions, event type and sequence, SHA-256 commitments, and safe control
-status. Actor and title values are themselves committed rather than copied to the chain.
+The patch does not replace signing, wallet parsing, WIDL encoding, contract execution, or WeilChain transport.
 
-`WeilClient::audit` returns `Ok(())` after a successful non-blocking submission. The
-current Rust API does not return a transaction identifier, so Apta correctly displays
-“SDK acknowledged” plus the wallet and payload commitment—not a fabricated receipt ID.
+## Receipt contents
 
-### Observed live compatibility result
+Each audit submission excludes applicant names, SSNs, income, credit values, document bodies, and reviewer rationale. Its safe payload contains:
 
-On 2026-07-31, the official WADK `0.1.4` loader successfully opened `gaccount0.wc` and
-derived its selected wallet address. A commitment-only audit smoke transaction then
-reached Sentinel but was rejected with HTTP 417:
+- opaque application reference and event sequence/type;
+- committed actor and title;
+- workflow and policy versions;
+- evidence-manifest commitment and safe evidence IDs;
+- predecessor receipt SHA-256; and
+- safe control status.
 
-```text
-Invalid Account Address Length, expected 36 bytes
-```
+The API returns the complete safe payload plus receipt SHA-256, wallet address, finalized block height, batch ID, transaction index, and Marauder link. A receipt establishes what was committed and submitted; it does not assert that a document extraction, retrieved rule, or lending conclusion was correct.
 
-The pinned Rust WADK transaction builder currently derives `from_addr` internally as a
-32-byte SHA-256 value (64 hex characters); that code does not use the account address
-stored in the wallet. Apta does not guess a 36-byte address conversion or fork the signing
-format. The runtime therefore reports the wallet as configured but `live_verified: false`
-until Weilliptic supplies a Sentinel-compatible Rust SDK/address rule. No audit receipt was
-created by the rejected smoke attempt.
+## TCrypt handoffs
 
-The ignored smoke test is retained for a controlled retest:
+The live workflow invokes the deployed TCrypt applet before four representative agent/tool boundaries:
 
-```bash
-WEILLIPTIC_ACCOUNT_FILE=/Users/anandr/Downloads/gaccount0.wc \
-WEILLIPTIC_WALLET_FORMAT=auto \
-WEILLIPTIC_LIVE_TEST=1 \
-cargo test -p rina-weilliptic tests::live_audit_smoke -- --ignored --exact
-```
+1. application intake → document agent;
+2. document agent → income agent;
+3. income agent → agency AUS; and
+4. agency AUS → approval service.
 
-## Wallet
+Ten selected fields are passed through `mask`; the intended recipient is immediately verified with `unmask`. Contract arguments are submitted with WADK's hidden-argument option. The browser receives tokenized JSON, SHA-256 commitments, method/result commitments, and round-trip status—never the TCrypt cipher key, persistence ID, path, or recovered plaintext.
 
-The selected runtime wallet is:
+## Cerebrum human authority
 
-```text
-/Users/anandr/Downloads/gaccount0.wc
-```
+`applets/apta_mortgage_step_agent` is the deployed mortgage StepAgent. It receives only opaque references and commitments, then advances through:
 
-Only the path is configured. The wallet is never copied into the repository, printed,
-served to the browser, or committed. `*.wc` and `*.xprv` are ignored. The loader tries the
-official account-export format and then the official multi-account wallet format when
-`WEILLIPTIC_WALLET_FORMAT=auto`.
+1. `ApplicationSnapshot`;
+2. `SpecialistControlExecution`;
+3. `HumanUnderwritingAuthority` (`Pending`); and
+4. `DecisionFinalization` (`Done`) after a human decision is attached.
 
-If macOS denies the process access to Downloads, grant the terminal running Apta access
-to that folder or move the wallet to an approved secret location outside the repository
-and update `WEILLIPTIC_ACCOUNT_FILE`. Do not loosen the wallet's file permissions merely
-for the demo.
+FlowRegistry persistence/deletion returns finalized transaction evidence. The StepAgent query result itself is commitment-checked; its durable context transaction supplies the non-zero block evidence.
 
-## Cerebrum applet
-
-`applets/apta_mortgage_step_agent` is a deployable WADK applet with the official
-pausable StepAgent interface. Its states are:
-
-1. `ApplicationSnapshot`
-2. `SpecialistControlExecution`
-3. `HumanUnderwritingAuthority` — returns `Pending`
-4. `DecisionFinalization` — reached only after `attach_context` and `resume`
-
-The applet receives commitment-only context. Apta's Rust service remains the authoritative
-loan data, deterministic-control, and lending-authority plane.
-
-Validate it locally:
-
-```bash
-cargo check --manifest-path applets/apta_mortgage_step_agent/Cargo.toml
-```
-
-With the official Weilliptic deployment CLI and Rust WebAssembly target installed, build
-and deploy using the WADK pattern:
-
-```bash
-rustup target add wasm32-unknown-unknown
-cargo build --manifest-path applets/apta_mortgage_step_agent/Cargo.toml \
-  --target wasm32-unknown-unknown --release
-
-deploy -e \
-  --widl-file applets/apta_mortgage_step_agent/apta_mortgage_step_agent.widl \
-  --file-path applets/apta_mortgage_step_agent/target/wasm32-unknown-unknown/release/apta_mortgage_step_agent.wasm \
-  -i '{}'
-```
-
-Record the deployed applet ID and the Cerebrum FlowRegistry ID as environment variables.
-The deployment CLI is not bundled with this repository.
+The deployed applet was created at block `954910` and upgraded at block `956402` after validating its published argument names. Its owner is the wallet selected from `gaccount0.wc`.
 
 ## Run the right-hand instance
 
+Terminal 3:
+
 ```bash
 cd /Users/anandr/Documents/GitHub/apta-weilliptic-live
-git submodule update --init --recursive
-
-export WEILLIPTIC_ACCOUNT_FILE=/Users/anandr/Downloads/gaccount0.wc
-export WEILLIPTIC_WALLET_FORMAT=auto
-export WEILLIPTIC_CEREBRUM_NAMESPACE=apta-mortgage
-
-# Add these only after the contracts have real deployed identifiers:
-# export WEILLIPTIC_STEP_AGENT_CONTRACT_ID='<deployed-apta-step-agent-id>'
-# export WEILLIPTIC_FLOW_REGISTRY_CONTRACT_ID='<deployed-flow-registry-id>'
-
-APP_BIND=127.0.0.1:8311 \
-APP_CORS_ORIGINS=http://localhost:4311 \
-cargo run -p rina-api
+./scripts/demo-weilliptic-live.sh
 ```
 
-The wallet, bind address, and CORS values can also be started with
-`./scripts/demo-weilliptic-live.sh`; export the two contract IDs first.
+The script defaults to API port `8311`, UI origin `4311`, the supplied wallet path, and the three deployed public contract IDs. Any value can be overridden through the corresponding environment variable.
 
-In another terminal:
+Terminal 4:
 
 ```bash
 cd /Users/anandr/Documents/GitHub/apta-weilliptic-live/web
 NEXT_PUBLIC_RINA_API_BASE=http://127.0.0.1:8311 npm run dev -- --port 4311
 ```
 
+## Preflight before recording
+
+With the right-hand API running, execute:
+
+```bash
+cd /Users/anandr/Documents/GitHub/apta-weilliptic-live
+./scripts/preflight-weilliptic-live.mjs
+```
+
+Preflight performs real external calls. It fails unless all TCrypt round trips, receipt links/finalizations, the Cerebrum pause, human context attachment, resume, and FlowRegistry finalization pass. Restart the API after preflight so the synthetic application returns to its initial pending state for recording.
+
 ## Live HTTP surface
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/weilliptic/status` | SDK pin, wallet address, capability and startup state |
-| `POST` | `/api/applications/{id}/weilliptic/run` | Run Apta, submit audit events, start the Cerebrum flow |
-| `POST` | `/api/applications/{id}/weilliptic/approvals` | Apply human authority, attach decision commitment, resume, audit |
-| `GET` | `/api/applications/{id}/weilliptic/proof` | Return live proof collected in the current API process |
+| `GET` | `/api/weilliptic/status` | SDK pin, public contract IDs, wallet address, and live verification state |
+| `POST` | `/api/applications/{id}/weilliptic/run` | Run Apta, protect handoffs, submit receipts, and start the durable human gate |
+| `POST` | `/api/applications/{id}/weilliptic/approvals` | Attach the human decision, resume Cerebrum, and submit the linked decision receipt |
+| `GET` | `/api/applications/{id}/weilliptic/proof` | Return proof collected in the current API process |
 
-The proof cache is intentionally process-local for the demo. A bank deployment would
-persist submission records transactionally and reconcile them against auditor and chain
-history.
-
-## TCrypt blocker
-
-Neither the public WADK pin nor the public documentation inspected for this branch
-contains an authoritative TCrypt WIDL/client contract that can be called safely. The
-existing Charaka example also uses local AES-GCM rather than a verified TCrypt client.
-Apta therefore leaves the agent wire readable and marks TCrypt `blocked` until Weilliptic
-provides the exact package or WIDL, contract/service ID, key lifecycle, envelope schema,
-and encrypt/decrypt semantics. This is deliberate fail-closed behavior.
+The proof cache is process-local for this demo. A bank deployment would persist submission records transactionally and reconcile them against auditor and chain history.
 
 ## Official references
 
-- Agent Framework receipts: `https://docs.weilliptic.ai/docs/explainers/receipts-1-agent-frameworks/`
+- Receipts: `https://docs.weilliptic.ai/docs/explainers/receipts/`
+- Agent-framework receipts: `https://docs.weilliptic.ai/docs/explainers/receipts-1-agent-frameworks/`
 - StepAgent human-in-the-loop: `https://docs.weilliptic.ai/docs/tutorials/step-agent-human-in-the-loop/`
-- Client SDK and WIDL: `https://docs.weilliptic.ai/docs/explainers/client-sdk/`
+- Deploy applets: `https://docs.weilliptic.ai/docs/tutorials/deploy_applets/`

@@ -1,4 +1,9 @@
-use std::{collections::HashMap, convert::Infallible, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    convert::Infallible,
+    sync::Arc,
+    time::Duration,
+};
 
 use async_stream::stream;
 use axum::{
@@ -13,12 +18,12 @@ use rina_orchestrator::{LoanEngine, OrchestratorError};
 use rina_storage::{DynCaseRepository, MemoryCaseRepository, PostgresCaseRepository};
 use rina_weilliptic::{
     AuditSubmission, CerebrumTransition, HumanDecisionInput, IntegrationStatus, LiveError,
-    MortgageFlowInput, WeillipticRuntime,
+    MortgageFlowInput, TcryptHandoffInput, TcryptProtectedHandoff, WeillipticRuntime,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
 #[derive(Clone)]
@@ -27,6 +32,7 @@ struct AppState {
     persistence_mode: &'static str,
     weilliptic: Arc<WeillipticRuntime>,
     proofs: Arc<RwLock<HashMap<String, LiveProofRun>>>,
+    active_live_operations: Arc<Mutex<HashSet<String>>>,
 }
 
 pub async fn engine_from_environment()
@@ -48,6 +54,7 @@ pub fn app(engine: Arc<LoanEngine>, persistence_mode: &'static str) -> Router {
         persistence_mode,
         weilliptic: Arc::new(WeillipticRuntime::from_environment()),
         proofs: Arc::new(RwLock::new(HashMap::new())),
+        active_live_operations: Arc::new(Mutex::new(HashSet::new())),
     };
     let cors = CorsLayer::new()
         .allow_origin(allowed_browser_origins())
@@ -199,6 +206,7 @@ struct LiveProofRun {
     decision_version: u64,
     evidence_manifest_sha256: String,
     audit_submissions: Vec<AuditSubmission>,
+    tcrypt_handoffs: Vec<TcryptProtectedHandoff>,
     cerebrum_transitions: Vec<CerebrumTransition>,
     failures: Vec<LiveProofFailure>,
 }
@@ -230,17 +238,23 @@ async fn run_weilliptic_workflow(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<LiveWorkflowResponse>, ApiError> {
-    let result = state.engine.run_workflow(&id).await?;
-    let proof = collect_live_proof(&state, &result).await;
-    state.proofs.write().await.insert(id, proof.clone());
-    Ok(Json(LiveWorkflowResponse {
-        application: result.application,
-        emitted_events: result.emitted_events,
-        degraded_agents: result.degraded_agents,
-        run_id: result.run_id,
-        integration: state.weilliptic.status(),
-        proof,
-    }))
+    begin_live_operation(&state, &id).await?;
+    let response = async {
+        let result = state.engine.run_workflow(&id).await?;
+        let proof = collect_live_proof(&state, &result).await;
+        state.proofs.write().await.insert(id.clone(), proof.clone());
+        Ok(Json(LiveWorkflowResponse {
+            application: result.application,
+            emitted_events: result.emitted_events,
+            degraded_agents: result.degraded_agents,
+            run_id: result.run_id,
+            integration: state.weilliptic.status(),
+            proof,
+        }))
+    }
+    .await;
+    end_live_operation(&state, &id).await;
+    response
 }
 
 async fn collect_live_proof(state: &AppState, result: &WorkflowRunResult) -> LiveProofRun {
@@ -256,6 +270,7 @@ async fn collect_live_proof(state: &AppState, result: &WorkflowRunResult) -> Liv
         decision_version,
         evidence_manifest_sha256: evidence_manifest_sha256.clone(),
         audit_submissions: Vec::new(),
+        tcrypt_handoffs: Vec::new(),
         cerebrum_transitions: Vec::new(),
         failures: Vec::new(),
     };
@@ -266,9 +281,32 @@ async fn collect_live_proof(state: &AppState, result: &WorkflowRunResult) -> Liv
         .saturating_sub(result.emitted_events as usize);
 
     if matches!(
+        integration.tcrypt.state,
+        rina_weilliptic::CapabilityState::Configured
+    ) {
+        for handoff in tcrypt_handoff_inputs(application) {
+            let sequence = handoff.sequence;
+            match state.weilliptic.protect_handoff(handoff).await {
+                Ok(protected) => proof.tcrypt_handoffs.push(protected),
+                Err(error) => proof.failures.push(LiveProofFailure::new(
+                    "tcrypt",
+                    format!("protect handoff {sequence}"),
+                    &error,
+                )),
+            }
+        }
+    } else {
+        proof.failures.push(LiveProofFailure::not_configured(
+            "tcrypt",
+            integration.tcrypt.detail.clone(),
+        ));
+    }
+
+    if matches!(
         integration.receipts.state,
         rina_weilliptic::CapabilityState::Configured
     ) {
+        let mut previous_receipt_sha256: Option<String> = None;
         for event in &application.timeline[event_start..] {
             match state
                 .weilliptic
@@ -277,11 +315,15 @@ async fn collect_live_proof(state: &AppState, result: &WorkflowRunResult) -> Liv
                     &application.versions.workflow,
                     &application.versions.policy,
                     &evidence_manifest_sha256,
+                    previous_receipt_sha256.as_deref(),
                     event,
                 )
                 .await
             {
-                Ok(submission) => proof.audit_submissions.push(submission),
+                Ok(submission) => {
+                    previous_receipt_sha256 = Some(submission.receipt_sha256.clone());
+                    proof.audit_submissions.push(submission);
+                }
                 Err(error) => proof.failures.push(LiveProofFailure::new(
                     "receipts",
                     format!("audit event {}", event.sequence),
@@ -344,6 +386,17 @@ async fn decide_weilliptic_approval(
     Path(id): Path<String>,
     Json(command): Json<ApprovalCommand>,
 ) -> Result<Json<LiveApprovalResponse>, ApiError> {
+    begin_live_operation(&state, &id).await?;
+    let response = decide_weilliptic_approval_inner(&state, &id, command).await;
+    end_live_operation(&state, &id).await;
+    response
+}
+
+async fn decide_weilliptic_approval_inner(
+    state: &AppState,
+    id: &str,
+    command: ApprovalCommand,
+) -> Result<Json<LiveApprovalResponse>, ApiError> {
     let human_decision = HumanDecisionInput {
         approval_request_ref: command.approval_id.clone(),
         decision: serde_json::to_value(&command.action)?
@@ -358,12 +411,12 @@ async fn decide_weilliptic_approval(
         rationale_sha256: sha256_hex(command.comment.as_bytes()),
         decided_at: chrono::Utc::now().to_rfc3339(),
     };
-    let application = state.engine.decide_approval(&id, command).await?;
+    let application = state.engine.decide_approval(id, command).await?;
     let mut proof = state
         .proofs
         .read()
         .await
-        .get(&id)
+        .get(id)
         .cloned()
         .unwrap_or_else(|| empty_proof_for(&application));
     let integration = state.weilliptic.status();
@@ -398,6 +451,10 @@ async fn decide_weilliptic_approval(
                 &application.versions.workflow,
                 &application.versions.policy,
                 &proof.evidence_manifest_sha256,
+                proof
+                    .audit_submissions
+                    .last()
+                    .map(|submission| submission.receipt_sha256.as_str()),
                 event,
             )
             .await
@@ -410,12 +467,36 @@ async fn decide_weilliptic_approval(
             )),
         }
     }
-    state.proofs.write().await.insert(id, proof.clone());
+    state
+        .proofs
+        .write()
+        .await
+        .insert(id.to_string(), proof.clone());
     Ok(Json(LiveApprovalResponse {
         application,
         integration,
         proof,
     }))
+}
+
+async fn begin_live_operation(state: &AppState, application_id: &str) -> Result<(), ApiError> {
+    let mut active = state.active_live_operations.lock().await;
+    if !active.insert(application_id.to_string()) {
+        return Err(ApiError {
+            status: StatusCode::CONFLICT,
+            code: "live_operation_in_progress",
+            message: "A live replay or approval is already in progress for this application. Wait for that proof bundle to finalize before starting another operation.".into(),
+        });
+    }
+    Ok(())
+}
+
+async fn end_live_operation(state: &AppState, application_id: &str) {
+    state
+        .active_live_operations
+        .lock()
+        .await
+        .remove(application_id);
 }
 
 async fn weilliptic_proof(
@@ -437,12 +518,77 @@ fn empty_proof_for(application: &ApplicationDetail) -> LiveProofRun {
         decision_version,
         evidence_manifest_sha256: evidence_manifest_sha256(application),
         audit_submissions: Vec::new(),
+        tcrypt_handoffs: Vec::new(),
         cerebrum_transitions: Vec::new(),
         failures: vec![LiveProofFailure::not_configured(
             "cerebrum",
             "No live replay proof was found for this application; run the Weilliptic workflow first.",
         )],
     }
+}
+
+fn tcrypt_handoff_inputs(application: &ApplicationDetail) -> Vec<TcryptHandoffInput> {
+    let synthetic_ssn = format!(
+        "561-24-{}",
+        application
+            .borrower
+            .ssn_masked
+            .chars()
+            .filter(|character| character.is_ascii_digit())
+            .collect::<String>()
+    );
+    vec![
+        TcryptHandoffInput {
+            sequence: 1,
+            from_agent: "Application intake".into(),
+            to_agent: "Document agent".into(),
+            purpose: "application.normalize".into(),
+            protected_fields: vec!["applicant".into(), "ssn".into(), "fico".into()],
+            payload: json!({
+                "applicant": &application.borrower.display_name,
+                "ssn": synthetic_ssn,
+                "fico": application.borrower.fico,
+                "application_ref": &application.borrower.applicant_ref,
+            }),
+        },
+        TcryptHandoffInput {
+            sequence: 2,
+            from_agent: "Document agent".into(),
+            to_agent: "Income agent".into(),
+            purpose: "income.verify".into(),
+            protected_fields: vec!["employer".into(), "monthly_income".into()],
+            payload: json!({
+                "employer": &application.borrower.employment,
+                "monthly_income": 27083,
+                "evidence": application.evidence.first().map(|item| item.id.as_str()).unwrap_or("EV-102"),
+            }),
+        },
+        TcryptHandoffInput {
+            sequence: 3,
+            from_agent: "Income agent".into(),
+            to_agent: "Agency AUS".into(),
+            purpose: "aus.resubmit".into(),
+            protected_fields: vec!["fico".into(), "dti".into(), "loan_amount".into()],
+            payload: json!({
+                "fico": application.borrower.fico,
+                "dti": "40.8%",
+                "ltv": "75.3%",
+                "loan_amount": application.loan.amount_cents,
+            }),
+        },
+        TcryptHandoffInput {
+            sequence: 4,
+            from_agent: "Agency AUS".into(),
+            to_agent: "Approval service".into(),
+            purpose: "approval.prepare".into(),
+            protected_fields: vec!["applicant".into(), "finding".into()],
+            payload: json!({
+                "applicant": &application.borrower.display_name,
+                "finding": &application.aus.recommendation,
+                "decision_version": application.decision.decision_version,
+            }),
+        },
+    ]
 }
 
 fn evidence_manifest_sha256(application: &ApplicationDetail) -> String {
@@ -550,7 +696,10 @@ impl IntoResponse for ApiError {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::{
+        collections::{HashMap, HashSet},
+        sync::Arc,
+    };
 
     use axum::{
         body::Body,
@@ -558,6 +707,7 @@ mod tests {
     };
     use rina_orchestrator::LoanEngine;
     use rina_storage::MemoryCaseRepository;
+    use tokio::sync::{Mutex, RwLock};
     use tower::ServiceExt;
 
     #[tokio::test]
@@ -597,10 +747,10 @@ mod tests {
             .expect("body");
         let status: serde_json::Value = serde_json::from_slice(&body).expect("status json");
         assert_eq!(status["sandbox_fallback"], false);
-        assert_eq!(status["tcrypt"]["state"], "blocked");
+        assert_eq!(status["tcrypt"]["state"], "not_configured");
         assert_eq!(
             status["tcrypt"]["implementation"],
-            "No substitute implementation"
+            "TCrypt::mask / TCrypt::unmask"
         );
     }
 
@@ -616,5 +766,34 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn serializes_live_operations_per_application() {
+        let engine = Arc::new(LoanEngine::new(Arc::new(MemoryCaseRepository::seeded())));
+        let state = super::AppState {
+            engine,
+            persistence_mode: "test-memory",
+            weilliptic: Arc::new(rina_weilliptic::WeillipticRuntime::from_environment()),
+            proofs: Arc::new(RwLock::new(HashMap::new())),
+            active_live_operations: Arc::new(Mutex::new(HashSet::new())),
+        };
+
+        super::begin_live_operation(&state, "app_demo_001")
+            .await
+            .expect("first operation acquires the application gate");
+        let conflict = super::begin_live_operation(&state, "app_demo_001")
+            .await
+            .expect_err("overlapping operation is rejected");
+        assert_eq!(conflict.status, StatusCode::CONFLICT);
+        assert_eq!(conflict.code, "live_operation_in_progress");
+
+        super::begin_live_operation(&state, "app_demo_002")
+            .await
+            .expect("a different application can proceed concurrently");
+        super::end_live_operation(&state, "app_demo_001").await;
+        super::begin_live_operation(&state, "app_demo_001")
+            .await
+            .expect("the gate is released after completion");
     }
 }

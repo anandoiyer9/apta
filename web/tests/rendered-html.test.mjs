@@ -57,8 +57,15 @@ test("keeps the live Weilliptic demo explicit, non-voice, and free of fabricated
   assert.match(page, /Weilliptic live integration/);
   assert.match(page, /Airflow task \/ XCom/);
   assert.match(page, /TCrypt not invoked/);
+  assert.match(page, /TCrypt active/);
+  assert.match(page, /Disputed-decision reconstruction/);
+  assert.match(page, /recipient unmask/);
+  assert.match(page, /FlowRegistry/);
   assert.match(page, /No fabricated receipt/);
-  assert.match(page, /Official WADK WeilClient::audit/);
+  assert.match(page, /WADK audit_with_result/);
+  assert.match(page, /Weilliptic receipt/);
+  assert.match(page, /WeilChain transaction/);
+  assert.match(page, /Previous receipt/);
   assert.doesNotMatch(page, /tcrypt:v1|wrcpt-/i);
   assert.doesNotMatch(page, /microphone|speech-to-text|text-to-speech|voice agent/i);
   assert.match(css, /--navy-950/);

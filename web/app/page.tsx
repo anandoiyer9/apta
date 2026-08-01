@@ -5,11 +5,14 @@ import { agents, loanCases, type CaseEvent, type CaseEvidence, type LoanCase, ty
 
 type CapabilityState = "not_configured" | "configured" | "blocked";
 type IntegrationStatus = {
-  mode: "not_configured" | "partially_configured" | "receipt_and_cerebrum_live";
+  mode: "not_configured" | "partially_configured" | "all_live_verified";
   sdk_source: string;
   sdk_pin: string;
   sandbox_fallback: boolean;
   wallet_address: string | null;
+  step_agent_contract_id: string | null;
+  flow_registry_contract_id: string | null;
+  tcrypt_contract_id: string | null;
   receipts: { state: CapabilityState; live_verified: boolean; implementation: string; detail: string };
   cerebrum: { state: CapabilityState; live_verified: boolean; implementation: string; detail: string };
   tcrypt: { state: CapabilityState; live_verified: boolean; implementation: string; detail: string };
@@ -21,11 +24,35 @@ type AuditSubmission = {
   event_kind: string;
   actor_ref_sha256: string;
   wallet_address: string;
-  payload_sha256: string;
+  previous_receipt_sha256: string | null;
+  receipt_sha256: string;
+  receipt: {
+    agent_trace_version: string;
+    application_ref: string;
+    event_sequence: number;
+    event_kind: string;
+    actor_ref_sha256: string;
+    occurred_at: string;
+    workflow_version: string;
+    policy_version: string;
+    evidence_manifest_sha256: string;
+    previous_receipt_sha256: string | null;
+    safe_effect: { title_sha256: string; status: string; evidence_ids: string[] };
+    restricted_payload: string;
+  };
   submitted_at: string;
   sdk_method: string;
-  state: "submitted";
-  chain_receipt_id: string | null;
+  state: "recorded";
+  chain_receipt_id: string;
+  chain: {
+    status: string;
+    block_height: number;
+    batch_id: string;
+    tx_index: number;
+    creation_time: string;
+    result_sha256: string;
+  };
+  explorer_url: string;
   note: string;
 };
 
@@ -34,7 +61,16 @@ type CerebrumTransition = {
   flow_id: string;
   method: string;
   status: "Continue" | "Failed" | "Pending" | "Done";
+  context: { step: string | null };
   context_attachment_chain: {
+    status: string;
+    block_height: number;
+    batch_id: string;
+    tx_index: number;
+    creation_time: string;
+    result_sha256: string;
+  } | null;
+  flow_registry_chain: {
     status: string;
     block_height: number;
     batch_id: string;
@@ -52,6 +88,28 @@ type CerebrumTransition = {
   };
 };
 
+type TcryptProtectedHandoff = {
+  sequence: number;
+  from_agent: string;
+  to_agent: string;
+  purpose: string;
+  protected_fields: string[];
+  plaintext_sha256: string;
+  protected_sha256: string;
+  protected_json: string;
+  field_protections: {
+    field: string;
+    tokenized_value: string;
+    reference_commitment: string;
+    location: number;
+    roundtrip_verified: boolean;
+    mask_chain: { status: string; result_sha256: string };
+    unmask_chain: { status: string; result_sha256: string };
+  }[];
+  roundtrip_verified: boolean;
+  method: string;
+};
+
 type LiveProofRun = {
   run_id: string;
   flow_id: string;
@@ -59,6 +117,7 @@ type LiveProofRun = {
   decision_version: number;
   evidence_manifest_sha256: string;
   audit_submissions: AuditSubmission[];
+  tcrypt_handoffs: TcryptProtectedHandoff[];
   cerebrum_transitions: CerebrumTransition[];
   failures: { capability: string; operation: string; message: string }[];
 };
@@ -288,7 +347,7 @@ export default function Home() {
       detail: comment,
       tone: action === "Approved" ? "good" : "warn",
       kind: "human.approval",
-      receipt: latestSubmission ? `audit:${latestSubmission.payload_sha256.slice(0, 12)}…` : "ui-only-no-live-submission",
+      receipt: latestSubmission ? `audit:${latestSubmission.receipt_sha256.slice(0, 12)}…` : "ui-only-no-live-submission",
     }, ...current]);
     setToast(latestSubmission
       ? `${action} · Weilliptic audit submission acknowledged · Cerebrum resumed`
@@ -296,8 +355,8 @@ export default function Home() {
   };
 
   const activeCount = useMemo(() => completedAgents.length, [completedAgents]);
-  const liveBadge = integration?.mode === "receipt_and_cerebrum_live"
-    ? "Receipts + Cerebrum live verified"
+  const liveBadge = integration?.mode === "all_live_verified"
+    ? "Receipts + TCrypt + Cerebrum verified"
     : integration?.mode === "partially_configured"
       ? "Weilliptic loaded · live proof pending"
       : "Weilliptic live setup required";
@@ -339,7 +398,7 @@ export default function Home() {
         <header className="topbar">
           <div className="breadcrumbs"><span>Mortgage operations</span><b>/</b><strong>{view === "pipeline" ? "Pipeline" : selected.id}</strong></div>
           <div className="top-actions">
-            <span className={`deployment-badge ${integration?.mode === "receipt_and_cerebrum_live" ? "deployment-weilliptic" : "deployment-pending"}`}>{liveBadge}</span>
+            <span className={`deployment-badge ${integration?.mode === "all_live_verified" ? "deployment-weilliptic" : "deployment-pending"}`}>{liveBadge}</span>
             <span className={`connection connection-${apiStatus}`}><i />{apiStatus === "connected" ? "Rust API connected" : apiStatus === "checking" ? "Checking API" : "Offline replay mode"}</span>
             <button className="icon-button" aria-label="Notifications">3</button>
             <button className="primary-button" onClick={runReplay} disabled={running}>{running ? "Running controls…" : "Run controlled replay"}</button>
@@ -472,6 +531,7 @@ function EvidenceView({ loan, selected, onSelect }: { loan: LoanCase; selected: 
 
 function Approvals({ loan, status, comment, setComment, decide, onEvidence, proof }: { loan: LoanCase; status: string; comment: string; setComment: (value: string) => void; decide: (action: "Approved" | "Returned" | "Escalated") => void; onEvidence: () => void; proof: LiveProofRun | null }) {
   const latestSubmission = proof?.audit_submissions[proof.audit_submissions.length - 1];
+  const approvalSubmission = status === "Pending" ? undefined : latestSubmission;
   return <div className="approval-layout">
     <section className="panel approval-main"><div className="approval-hero"><div><Pill tone={status === "Approved" ? "good" : loan.tone}>{status}</Pill><span>Authority package · {loan.id}-{loan.loan.decisionVersion}</span><h2>{loan.disposition}</h2><p>{loan.reviewReason}</p></div><div className="authority-card"><small>Required authority</small><strong>{loan.approval ? "Underwriter" : "Operational reviewer"}</strong><span>Assigned to {loan.owner}</span><em>Decision version {loan.loan.decisionVersion}</em></div></div>
       <div className="approval-grid"><div><small>Candidate disposition</small><strong>{loan.disposition}</strong><span>LLM has no decision authority</span></div><div><small>Current AUS finding</small><strong>{loan.loan.aus}</strong><span className={loan.loan.ausStatus.toLowerCase().includes("stale") ? "warning-text" : ""}>{loan.loan.ausStatus}</span></div><div><small>Policy snapshot</small><strong>{loan.loan.policy.split("@")[1] ?? "2026.07.15"}</strong><span>{loan.region} · {loan.product}</span></div><div><small>Evidence manifest</small><strong>{loan.loan.manifest}</strong><span>{loan.evidence.length} material facts · {loan.documents.length} documents</span></div></div>
@@ -480,7 +540,7 @@ function Approvals({ loan, status, comment, setComment, decide, onEvidence, proo
       <div className="factor-list">{loan.factors.map((factor) => <button onClick={onEvidence} key={factor.code}><span>{factor.code}</span><div><strong>{factor.title}</strong><p>{factor.detail}</p><small>{factor.refs}</small></div><b>→</b></button>)}</div>
       <div className="review-form"><label htmlFor="rationale">Reviewer rationale <span>Required</span></label><textarea id="rationale" value={comment} onChange={(event) => setComment(event.target.value)} rows={4} /><div className="attestation"><input type="checkbox" defaultChecked id="attest" /><label htmlFor="attest">I reviewed the pinned application, evidence, calculations, current AUS findings, conditions, and unresolved warnings.</label></div><div className="approval-actions"><button onClick={() => decide("Returned")}>Return for work</button><button onClick={() => decide("Escalated")}>Escalate</button><button className="primary-button" onClick={() => decide("Approved")}>Authorize conditional approval</button></div></div>
     </section>
-    <aside className="approval-side"><section className="panel"><SectionTitle title="Authority checks" kicker="Evaluated at submission" /><Check label="Authenticated session" value="AAL2 · current" /><Check label="Role entitlement" value="Mortgage reviewer · valid" /><Check label="Loan assignment" value={loan.team} /><Check label="Separation of duties" value="Pass · different originator" /><Check label="Approval limit" value="$1.25M · sufficient" /><Check label="Decision version" value={`${loan.loan.decisionVersion} · current`} /></section><section className="panel"><SectionTitle title="Approval proof" kicker="Created after action" /><div className={`receipt-placeholder ${latestSubmission ? "ready" : ""}`}><span>{latestSubmission ? "Audit submitted" : status === "Pending" ? "Pending authority" : "Proof unavailable"}</span><strong>{latestSubmission ? `audit:${latestSubmission.payload_sha256.slice(0, 16)}…` : status === "Pending" ? "No submission yet" : "No fabricated receipt"}</strong><small>{latestSubmission ? `${latestSubmission.sdk_method} · wallet ${latestSubmission.wallet_address.slice(0, 12)}…` : "Apta shows a receipt only after the live WADK call acknowledges submission."}</small></div></section></aside>
+    <aside className="approval-side"><section className="panel"><SectionTitle title="Authority checks" kicker="Evaluated at submission" /><Check label="Authenticated session" value="AAL2 · current" /><Check label="Role entitlement" value="Mortgage reviewer · valid" /><Check label="Loan assignment" value={loan.team} /><Check label="Separation of duties" value="Pass · different originator" /><Check label="Approval limit" value="$1.25M · sufficient" /><Check label="Decision version" value={`${loan.loan.decisionVersion} · current`} /></section><section className="panel"><SectionTitle title="Approval proof" kicker="Created after action" /><div className={`receipt-placeholder ${approvalSubmission ? "ready" : ""}`}><span>{approvalSubmission ? "Finalized on WeilChain" : status === "Pending" ? "Pending authority" : "Proof unavailable"}</span><strong>{approvalSubmission ? `receipt:${approvalSubmission.receipt_sha256.slice(0, 16)}…` : status === "Pending" ? "No submission yet" : "No fabricated receipt"}</strong><small>{approvalSubmission ? `block ${approvalSubmission.chain.block_height} · tx ${approvalSubmission.chain.tx_index} · wallet ${approvalSubmission.wallet_address.slice(0, 12)}…` : "Apta shows a receipt only after the live WADK call returns transaction evidence."}</small></div></section></aside>
   </div>;
 }
 
@@ -499,11 +559,19 @@ function Readiness({ title, status, tone, detail }: { title: string; status: str
 
 function Audit({ loan, integration, proof }: { loan: LoanCase; integration: IntegrationStatus | null; proof: LiveProofRun | null }) {
   const [tamperTested, setTamperTested] = useState(false);
+  const [selectedReceiptSha, setSelectedReceiptSha] = useState<string | null>(null);
   const receiptReady = integration?.receipts.state === "configured";
   const cerebrumReady = integration?.cerebrum.state === "configured";
   const submissions = proof?.audit_submissions ?? [];
+  const protectedHandoffs = proof?.tcrypt_handoffs ?? [];
+  const protectedFields = protectedHandoffs.flatMap((handoff) => handoff.field_protections);
   const transitions = proof?.cerebrum_transitions ?? [];
-  const proofComplete = submissions.length > 0 && transitions.length > 0 && (proof?.failures.length ?? 0) === 0;
+  const selectedReceiptIndex = selectedReceiptSha
+    ? submissions.findIndex((submission) => submission.receipt_sha256 === selectedReceiptSha)
+    : submissions.length - 1;
+  const selectedReceipt = submissions[selectedReceiptIndex] ?? submissions[submissions.length - 1];
+  const proofComplete = submissions.length > 0 && protectedHandoffs.length > 0 && transitions.length > 0 && (proof?.failures.length ?? 0) === 0;
+  const flowDone = transitions.some((transition) => transition.status === "Done");
   const syntheticSsn = `561-24-${loan.borrower.ssn.slice(-4)}`;
   const rawMessages = [
     { seq: "01", transport: "Airflow task / XCom", from: "Application intake", to: "Document agent", purpose: "application.normalize", payload: `{"applicant":"${loan.name}","ssn":"${syntheticSsn}","fico":${loan.borrower.fico}}` },
@@ -514,28 +582,62 @@ function Audit({ loan, integration, proof }: { loan: LoanCase; integration: Inte
 
   return <div className="audit-demo">
     <section className={`panel execution-posture ${proofComplete ? "posture-weilliptic" : "posture-partial"}`}>
-      <div><span>Weilliptic live integration</span><h2>{proofComplete ? "Audit submissions acknowledged · human gate durable" : "Truthful integration state · no synthetic proof"}</h2><p>{proofComplete ? "Apta submitted commitment-only agent traces through the real WeilClient audit method and recorded the Cerebrum StepAgent transaction that paused at human underwriting authority." : "The right-hand deployment reports exactly which Weilliptic capabilities are configured, which chain operations succeeded, and which remain unavailable. It never falls back to Apta-generated receipts or encryption."}</p></div>
+      <div><span>Weilliptic live integration</span><h2>{proofComplete ? flowDone ? "Decision evidence finalized · human authority recorded" : "Decision evidence linked · human authority paused" : "Live evidence awaiting execution"}</h2><p>{proofComplete ? "Displayed agent events are linked to their predecessors and returned with finalized WeilChain receipt evidence; TCrypt handoffs and the Cerebrum authority state are verified from their live contract results." : "Run the controlled replay to create the receipt trail, TCrypt handoffs, and durable authority flow used in this review."}</p></div>
       <div className="posture-controls">
         <span>{integration?.receipts.live_verified ? "✓" : "!"} WADK receipts {integration?.receipts.live_verified ? "live verified" : receiptReady ? "loaded · unverified" : "not configured"}</span>
         <span>{integration?.cerebrum.live_verified ? "✓" : "!"} Cerebrum {integration?.cerebrum.live_verified ? "live verified" : cerebrumReady ? "loaded · unverified" : "not configured"}</span>
         <span>✓ Sandbox fallback disabled</span>
-        <span>! TCrypt interface required</span>
+        <span>{integration?.tcrypt.live_verified ? "✓" : "!"} TCrypt {integration?.tcrypt.live_verified ? "round trip verified" : integration?.tcrypt.state === "configured" ? "loaded · unverified" : "not configured"}</span>
+      </div>
+    </section>
+
+    <section className="panel decision-forensics-panel">
+      <SectionTitle title="Disputed-decision reconstruction" kicker="Fair-lending complaint, QC exception, or regulator inquiry" action={<Pill tone={proofComplete ? "good" : "warn"}>{proofComplete ? "Evidence ready" : "Run required"}</Pill>} />
+      <div className="forensics-grid">
+        <div className="forensics-question"><span>Review question</span><strong>Was supported income excluded because of the applicant—or because the pinned rule was applied to documented vesting history?</strong><p>A reviewer can test the same question for a wrongful approval, a wrongful denial, a document misread, or a stale RAG policy retrieval without relying on an editable log narrative.</p></div>
+        <div className="forensics-chain"><div><span>01</span><strong>Source evidence</strong><small>EV-102 / EV-208 · manifest {proof?.evidence_manifest_sha256.slice(0, 14) ?? "pending"}…</small></div><b>→</b><div><span>02</span><strong>Agent event</strong><small>{selectedReceipt?.receipt.event_kind ?? "awaiting receipt"} · actor commitment</small></div><b>→</b><div><span>03</span><strong>Rule snapshot</strong><small>{selectedReceipt?.receipt.policy_version ?? loan.loan.policy}</small></div><b>→</b><div><span>04</span><strong>Authority</strong><small>{flowDone ? "Human decision attached · flow Done" : "HumanUnderwritingAuthority · Pending"}</small></div></div>
+        <div className="forensics-boundary"><strong>What the receipts establish</strong><p>Which committed event, evidence manifest, workflow and policy versions, predecessor, and authority step were submitted—and the finalized chain transaction for each event.</p><strong>What they do not assume</strong><p>A receipt does not make a bad extraction or wrong rule correct. It makes the responsible document read, RAG result, rule snapshot, agent, and human action isolatable for replay and remediation.</p></div>
       </div>
     </section>
 
     <section className="panel agent-wire-panel">
-      <SectionTitle title="Agent-to-agent payload wire" kicker={`${loan.id} · synthetic workflow · current live branch behavior`} action={<Pill tone="bad">TCrypt not invoked</Pill>} />
-      <div className="agent-wire-table"><div className="agent-wire-row agent-wire-head"><span>Hop</span><span>Transport</span><span>Agent handoff</span><span>Runtime payload</span><span>Protection state</span></div>{rawMessages.map((message) => <div className="agent-wire-row" key={message.seq}><span><b>{message.seq}</b><small>{message.purpose}</small></span><span><strong>{message.transport}</strong><small>TLS terminates at service</small></span><span><strong>{message.from}</strong><small>→ {message.to}</small></span><span><code>{message.payload}</code><small>Synthetic PII · readable by the authorized runtime</small></span><span><code>tcrypt:not_configured</code><small>No envelope is shown because no authoritative TCrypt call was made</small></span></div>)}</div>
-      <div className="transport-explainer"><span>TCrypt boundary</span><p>{integration?.tcrypt.detail ?? "The public interface required for a genuine TCrypt integration is not configured. Apta will keep these payloads visibly readable until the authoritative SDK or WIDL is supplied."}</p></div>
+      <SectionTitle title="Agent-to-agent payload wire" kicker={`${loan.id} · synthetic workflow · current live branch behavior`} action={<Pill tone={protectedHandoffs.length > 0 ? "good" : "bad"}>{protectedHandoffs.length > 0 ? "TCrypt active" : "TCrypt not invoked"}</Pill>} />
+      <div className="agent-wire-table"><div className="agent-wire-row agent-wire-head"><span>Hop</span><span>Transport</span><span>Agent handoff</span><span>Runtime payload</span><span>Protection state</span></div>{protectedHandoffs.length > 0 ? protectedHandoffs.map((message, index) => <div className="agent-wire-row protected" key={message.sequence}><span><b>{String(message.sequence).padStart(2, "0")}</b><small>{message.purpose}</small></span><span><strong>{rawMessages[index]?.transport ?? "Agent message bus"}</strong><small>TCrypt invoked before handoff</small></span><span><strong>{message.from_agent}</strong><small>→ {message.to_agent}</small></span><span><code>{message.protected_json}</code><small>Source values absent · commitment {message.protected_sha256.slice(0, 18)}…</small></span><span><code>tcrypt:verified</code><small>{message.protected_fields.join(", ")} · recipient unmask hash-verified</small></span></div>) : rawMessages.map((message) => <div className="agent-wire-row" key={message.seq}><span><b>{message.seq}</b><small>{message.purpose}</small></span><span><strong>{message.transport}</strong><small>TLS terminates at service</small></span><span><strong>{message.from}</strong><small>→ {message.to}</small></span><span><code>{message.payload}</code><small>Synthetic PII · readable by the authorized runtime</small></span><span><code>tcrypt:not_configured</code><small>No protected token was created for this handoff</small></span></div>)}</div>
+      {protectedFields.length > 0 && <div className="tcrypt-proof-strip"><div><span>Deployed TCrypt applet</span><code>{integration?.tcrypt_contract_id}</code></div><div><span>Contract calls</span><strong>{protectedFields.length} mask + {protectedFields.length} recipient unmask</strong><small>Arguments hidden at the contract boundary</small></div><div><span>Verification</span><strong>{protectedFields.filter((field) => field.roundtrip_verified).length}/{protectedFields.length} round trips matched</strong><small>Result commitment {protectedFields[0].unmask_chain.result_sha256.slice(0, 18)}…</small></div></div>}
+      <div className="transport-explainer"><span>TCrypt boundary</span><p>{protectedHandoffs.length > 0 ? `${protectedHandoffs.length} handoffs were masked through the deployed TCrypt applet before entering the queue or tool boundary. Each recipient-only unmask was immediately compared with the source commitment; plaintext is not returned to this UI.` : integration?.tcrypt.detail ?? "No genuine TCrypt call has completed, so Apta leaves the baseline payload visibly readable."}</p></div>
     </section>
 
     <section className="panel cerebrum-panel">
       <SectionTitle title="Cerebrum durable authority flow" kicker={proof ? `${proof.flow_id} · commitment-only context` : "Run the controlled replay to create a live flow"} action={<Pill tone={transitions.length > 0 ? "good" : "warn"}>{transitions.length > 0 ? `${transitions.length} chain transition${transitions.length === 1 ? "" : "s"}` : "No live transition"}</Pill>} />
-      {transitions.length > 0 ? <div className="cerebrum-grid">{transitions.map((transition, index) => <div className="cerebrum-card" key={`${transition.method}-${index}`}><span>{String(index + 1).padStart(2, "0")} · {transition.method}</span><strong>{transition.status}</strong><small>{transition.namespace} · block {transition.chain.block_height}</small>{transition.context_attachment_chain && <code>attach_context block {transition.context_attachment_chain.block_height}</code>}<code>batch {transition.chain.batch_id || "not returned"}</code><code>result {transition.chain.result_sha256.slice(0, 20)}…</code></div>)}</div> : <div className="proof-empty"><strong>No Cerebrum transaction has been returned.</strong><span>{integration?.cerebrum.detail ?? "Connect the Rust API to inspect live configuration."}</span></div>}
+      {transitions.length > 0 ? <div className="cerebrum-grid">{transitions.map((transition, index) => <div className="cerebrum-card" key={`${transition.method}-${index}`}><span>{String(index + 1).padStart(2, "0")} · StepAgent {transition.method}</span><strong>{transition.status}</strong><small>{transition.namespace} · query result verified</small>{transition.context_attachment_chain && <code>human context · block {transition.context_attachment_chain.block_height}</code>}{transition.flow_registry_chain && <code>FlowRegistry {transition.status === "Done" ? "delete" : "persist"} · block {transition.flow_registry_chain.block_height}</code>}<code>result {transition.chain.result_sha256.slice(0, 20)}…</code></div>)}</div> : <div className="proof-empty"><strong>No Cerebrum transaction has been returned.</strong><span>{integration?.cerebrum.detail ?? "Connect the Rust API to inspect live configuration."}</span></div>}
     </section>
 
-    <div className="audit-layout"><section className="panel"><SectionTitle title="Live audit submissions" kicker="Official WADK WeilClient::audit · commitment-only payloads" action={<Pill tone={submissions.length > 0 ? "good" : "warn"}>{submissions.length > 0 ? `${submissions.length} acknowledged` : "None submitted"}</Pill>} /><div className="audit-table"><div className="audit-row audit-head"><span>Seq / time</span><span>Event</span><span>Actor commitment</span><span>Payload commitment</span><span>SDK result</span></div>{submissions.map((submission) => <div className="audit-row" key={`${submission.event_sequence}-${submission.payload_sha256}`}><span><strong>#{submission.event_sequence}</strong><small>{new Date(submission.submitted_at).toLocaleTimeString([], { hour12: false })}</small></span><span><code>{submission.event_kind}</code><Pill tone="good">{submission.state}</Pill></span><span><code>{submission.actor_ref_sha256.slice(0, 18)}…</code><small>Raw actor excluded from chain payload</small></span><span><code>{submission.payload_sha256}</code><small>Evidence + version commitments; restricted content excluded</small></span><span><strong>SDK acknowledged</strong><small>{submission.chain_receipt_id ?? "Current audit SDK returns no transaction ID"}</small></span></div>)}</div>{submissions.length === 0 && <div className="proof-empty"><strong>No audit submission has been acknowledged.</strong><span>{integration?.receipts.detail ?? "Connect the Rust API to inspect live configuration."}</span></div>}</section>
-      <aside className="audit-side"><section className="panel"><SectionTitle title="Live integration manifest" kicker={integration ? `WADK ${integration.sdk_pin.slice(0, 12)} · sandbox off` : "Status unavailable"} /><Manifest label="SDK source" value={integration?.sdk_source ?? "unavailable"} /><Manifest label="Receipt method" value={integration?.receipts.implementation ?? "unavailable"} /><Manifest label="Wallet" value={integration?.wallet_address ?? "not loaded"} /><Manifest label="Startup" value={integration?.startup_error ?? "ready"} /><Manifest label="Cerebrum" value={integration?.cerebrum.state ?? "unknown"} /><Manifest label="TCrypt" value={integration?.tcrypt.state ?? "unknown"} /><Manifest label="Evidence manifest" value={proof?.evidence_manifest_sha256 ?? "not created"} /></section><section className="panel tamper-panel"><SectionTitle title="Controlled audit challenge" kicker="Modify a copied historical payload" /><div className="tamper-body"><p>Change a copied event value, then compare the recomputed SHA-256 with the payload commitment acknowledged by the audit SDK.</p><button onClick={() => setTamperTested(true)}>{tamperTested ? "Run again" : "Test modified copy"}</button>{tamperTested && <div className={submissions.length > 0 ? "tamper-detected" : "tamper-dependent"}><strong>{submissions.length > 0 ? "Commitment mismatch detected" : "No live commitment available"}</strong><span>{submissions.length > 0 ? "The modified copy no longer matches the submitted payload SHA-256. Auditor history can be inspected by the displayed wallet address; the current Rust audit method does not return a transaction ID." : "Run a successfully configured replay before performing this comparison."}</span></div>}</div></section>{proof && proof.failures.length > 0 && <section className="panel proof-failures"><SectionTitle title="Live proof exceptions" kicker="Explicit · no fallback" />{proof.failures.map((failure, index) => <div className="proof-failure" key={`${failure.capability}-${index}`}><strong>{failure.capability} · {failure.operation}</strong><span>{failure.message}</span></div>)}</section>}<section className="panel guardrail-panel"><SectionTitle title="Authority guardrails" kicker="Unchanged in both deployments" /><Check label="Agent final disposition" value="Denied" /><Check label="Unversioned policy" value="Denied" /><Check label="Self-approval" value="Denied" /><Check label="Unsupported evidence claim" value="Denied" /></section></aside></div>
+    {selectedReceipt && <section className="panel receipt-evidence-panel">
+      <SectionTitle title={`Weilliptic receipt #${selectedReceipt.event_sequence}`} kicker="Wallet-signed · linked · finalized on WeilChain" action={<a href={selectedReceipt.explorer_url} target="_blank" rel="noreferrer">Open Marauder ↗</a>} />
+      <div className="receipt-verdict"><span>✓</span><div><small>Chain status</small><strong>{selectedReceipt.chain.status}</strong><p>Block {selectedReceipt.chain.block_height} · transaction {selectedReceipt.chain.tx_index}</p></div><Pill tone="good">Recorded</Pill></div>
+      <div className="receipt-proof-grid">
+        <div><span>Receipt SHA-256</span><code>{selectedReceipt.receipt_sha256}</code><small>Commitment to the complete safe receipt shown below</small></div>
+        <div><span>Previous receipt</span><code>{selectedReceipt.previous_receipt_sha256 ?? "GENESIS — first event in this run"}</code><small>Links this event to the preceding decision event</small></div>
+        <div><span>WeilChain transaction</span><code>{selectedReceipt.chain_receipt_id}</code><small>block : batch : transaction index</small></div>
+        <div><span>Signing wallet</span><code>{selectedReceipt.wallet_address}</code><small>Identity used by WADK to sign the auditor call</small></div>
+      </div>
+      <div className="receipt-causality">
+        <div><span>Agent event</span><strong>{selectedReceipt.receipt.event_kind}</strong><code>actor {selectedReceipt.receipt.actor_ref_sha256}</code></div><b>→</b>
+        <div><span>Evidence used</span><strong>{selectedReceipt.receipt.safe_effect.evidence_ids.join(", ") || "No material evidence IDs"}</strong><code>manifest {selectedReceipt.receipt.evidence_manifest_sha256}</code></div><b>→</b>
+        <div><span>Rules applied</span><strong>{selectedReceipt.receipt.policy_version}</strong><code>{selectedReceipt.receipt.workflow_version}</code></div><b>→</b>
+        <div><span>Effect</span><strong>{selectedReceipt.receipt.safe_effect.status}</strong><code>title {selectedReceipt.receipt.safe_effect.title_sha256}</code></div>
+      </div>
+      <details className="receipt-json"><summary>Inspect exact safe receipt payload</summary><pre>{JSON.stringify(selectedReceipt.receipt, null, 2)}</pre></details>
+    </section>}
+
+    <div className="audit-layout"><section className="panel"><SectionTitle title="Finalized receipt trail" kicker="WADK audit_with_result · click an event to inspect its proof" action={<Pill tone={submissions.length > 0 ? "good" : "warn"}>{submissions.length > 0 ? `${submissions.length} finalized` : "None recorded"}</Pill>} /><div className="audit-table"><div className="audit-row audit-head"><span>Seq / time</span><span>Event</span><span>Receipt commitment</span><span>WeilChain evidence</span><span>Status</span></div>{submissions.map((submission, index) => <button className={`audit-row audit-row-button ${selectedReceiptIndex === index ? "selected" : ""}`} onClick={() => setSelectedReceiptSha(submission.receipt_sha256)} key={`${submission.event_sequence}-${submission.receipt_sha256}`}><span><strong>#{submission.event_sequence}</strong><small>{new Date(submission.submitted_at).toLocaleTimeString([], { hour12: false })}</small></span><span><code>{submission.event_kind}</code><small>actor {submission.actor_ref_sha256.slice(0, 14)}…</small></span><span><code>{submission.receipt_sha256}</code><small>previous {submission.previous_receipt_sha256?.slice(0, 18) ?? "GENESIS"}…</small></span><span><strong>Block {submission.chain.block_height}</strong><small>batch {submission.chain.batch_id.slice(0, 18)}… · tx {submission.chain.tx_index}</small></span><span><Pill tone="good">{submission.chain.status}</Pill><small>Open receipt ↑</small></span></button>)}</div>{submissions.length === 0 && <div className="proof-empty"><strong>No finalized receipt has been returned.</strong><span>{integration?.receipts.detail ?? "Connect the Rust API to inspect live configuration."}</span></div>}</section>
+      <aside className="audit-side">
+        <section className="panel"><SectionTitle title="Live integration manifest" kicker={integration ? `WADK ${integration.sdk_pin.slice(0, 12)} · sandbox off` : "Status unavailable"} /><Manifest label="SDK source" value={integration?.sdk_source ?? "unavailable"} /><Manifest label="Receipt method" value={integration?.receipts.implementation ?? "unavailable"} /><Manifest label="Wallet" value={integration?.wallet_address ?? "not loaded"} /><Manifest label="StepAgent applet" value={integration?.step_agent_contract_id ?? "not loaded"} /><Manifest label="FlowRegistry" value={integration?.flow_registry_contract_id ?? "not loaded"} /><Manifest label="TCrypt applet" value={integration?.tcrypt_contract_id ?? "not loaded"} /><Manifest label="Startup" value={integration?.startup_error ?? "ready"} /><Manifest label="Evidence manifest" value={proof?.evidence_manifest_sha256 ?? "not created"} /></section>
+        <section className="panel tamper-panel"><SectionTitle title="Controlled audit challenge" kicker="Modify a copied historical payload" /><div className="tamper-body"><p>Change a copied event value, then compare the recomputed SHA-256 with the receipt commitment finalized on WeilChain.</p><button onClick={() => setTamperTested(true)}>{tamperTested ? "Run again" : "Test modified copy"}</button>{tamperTested && <div className={submissions.length > 0 ? "tamper-detected" : "tamper-dependent"}><strong>{submissions.length > 0 ? "Commitment mismatch detected" : "No live commitment available"}</strong><span>{submissions.length > 0 ? `The altered copy no longer matches receipt ${submissions[submissions.length - 1].receipt_sha256.slice(0, 18)}… finalized at block ${submissions[submissions.length - 1].chain.block_height}.` : "Run a successfully configured replay before performing this comparison."}</span></div>}</div></section>
+        {proof && proof.failures.length > 0 && <section className="panel proof-failures"><SectionTitle title="Live proof exceptions" kicker="Explicit · no fallback" />{proof.failures.map((failure, index) => <div className="proof-failure" key={`${failure.capability}-${index}`}><strong>{failure.capability} · {failure.operation}</strong><span>{failure.message}</span></div>)}</section>}
+        <section className="panel guardrail-panel"><SectionTitle title="Authority guardrails" kicker="Unchanged in both deployments" /><Check label="Agent final disposition" value="Denied" /><Check label="Unversioned policy" value="Denied" /><Check label="Self-approval" value="Denied" /><Check label="Unsupported evidence claim" value="Denied" /></section>
+      </aside>
+    </div>
   </div>;
 }
 
