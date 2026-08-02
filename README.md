@@ -127,7 +127,7 @@ npm test
 npm run lint
 ```
 
-The key design documents are [core demo](docs/core-demo.md), [mortgage workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), [dual-instance video demo](docs/video-demo-runbook.md), and [Charaka lineage](docs/charaka-lineage.md).
+The key design documents are [real-agentic mortgage rebuild](docs/real-agentic-mortgage-rebuild.md), [core demo](docs/core-demo.md), [mortgage workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), [dual-instance video demo](docs/video-demo-runbook.md), and [Charaka lineage](docs/charaka-lineage.md).
 
 The repository and Rust package identifiers retain the original `rina-nirnaya` / `rina-*` names to preserve history and avoid a disruptive package migration. Apta is the product/display identity.
 
