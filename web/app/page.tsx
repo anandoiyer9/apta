@@ -255,7 +255,7 @@ export default function Home() {
       setEvents((current) => [{
         time: new Date().toLocaleTimeString([], { hour12: false }),
         actor: agent.name,
-        title: `${agent.name} replay completed`,
+        title: `${agent.name} execution completed`,
         detail: agent.role + (agent.tone === "warn" || agent.tone === "bad" ? " · human review retained" : " · controls passed"),
         tone: agent.tone,
         kind: "agent.response",
@@ -276,7 +276,7 @@ export default function Home() {
     if (liveRequest) {
       try {
         const response = await liveRequest;
-        if (!response.ok) throw new Error(`Live replay failed with HTTP ${response.status}`);
+        if (!response.ok) throw new Error(`Live workflow failed with HTTP ${response.status}`);
         const payload = await response.json() as LiveWorkflowResponse;
         setIntegration(payload.integration);
         setProof(payload.proof);
@@ -284,9 +284,9 @@ export default function Home() {
         setLiveApproval(pending ? { id: pending.id, decisionVersion: pending.decision_version } : null);
         setToast(payload.proof.failures.length === 0
           ? `Live proof complete · ${payload.proof.audit_submissions.length} audit submissions · Cerebrum ${payload.proof.cerebrum_transitions[0]?.status ?? "not returned"}`
-          : `Replay complete · live proof has ${payload.proof.failures.length} explicit setup or submission exception${payload.proof.failures.length === 1 ? "" : "s"}`);
+          : `Workflow complete · live proof has ${payload.proof.failures.length} explicit setup or submission exception${payload.proof.failures.length === 1 ? "" : "s"}`);
       } catch (error) {
-        setToast(error instanceof Error ? error.message : "Live Weilliptic replay failed");
+        setToast(error instanceof Error ? error.message : "Live Weilliptic workflow failed");
       }
     } else {
       setToast("Offline UI preview complete · no Weilliptic proof was submitted");
@@ -401,7 +401,7 @@ export default function Home() {
             <span className={`deployment-badge ${integration?.mode === "all_live_verified" ? "deployment-weilliptic" : "deployment-pending"}`}>{liveBadge}</span>
             <span className={`connection connection-${apiStatus}`}><i />{apiStatus === "connected" ? "Rust API connected" : apiStatus === "checking" ? "Checking API" : "Offline replay mode"}</span>
             <button className="icon-button" aria-label="Notifications">3</button>
-            <button className="primary-button" onClick={runReplay} disabled={running}>{running ? "Running controls…" : "Run controlled replay"}</button>
+            <button className="primary-button" onClick={runReplay} disabled={running}>{running ? "Running controls…" : "Run mortgage workflow"}</button>
           </div>
         </header>
 

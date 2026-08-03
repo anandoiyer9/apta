@@ -5,9 +5,9 @@ This branch has three genuine Weilliptic paths and no local receipt, encryption,
 | Capability | Live implementation | Deployed reference |
 | --- | --- | --- |
 | Agent receipts | `weil_wallet::WeilClient::audit_with_result` | Weilliptic auditor resolved by WADK |
-| TCrypt payload protection | Published `mask` and `unmask` WIDL methods | `aaaaaa4sbtjfclyddx2oopt4ei5pqfh32gbld55ghgfnn47eqpugolvg5u` |
-| Cerebrum authority flow | Apta StepAgent `run`, `attach_context`, and `resume` | `aaaaaa7ww6b7cwikkb4xvrwc422dqbcnv6ghoox4qg26b7rqec7jztjmoe` |
-| Durable execution context | Cerebrum FlowRegistry persist/delete | `aaaaaa37gb2kcydvu3noq4kx7xkcl2afvogagun27agvckysosiy34ly7a` |
+| TCrypt payload protection | Published `mask` and `unmask` WIDL methods | `aaaaaa6l3gfeyp43iqr5yb733v3iwar4pomxpiecpeoafcpkkieuhl75xy` |
+| Cerebrum authority flow | Apta StepAgent `run`, `attach_context`, and `resume` | `aaaaaa4pk6ip5ksrpcefo2ul2kriolx4nlyb4bckbfwful2g6viinlxvua` |
+| Durable execution context | Cerebrum FlowRegistry persist/delete | `aaaaaaycxwcvoulggddmbyhiosqtz2gosagjbqkw6dml73ker7bcanxidm` |
 
 `GET /api/weilliptic/status` reports `live_verified: true` only after that capability completes a real call in the current API process. `sandbox_fallback` is always false.
 
@@ -59,7 +59,7 @@ Ten selected fields are passed through `mask`; the intended recipient is immedia
 
 FlowRegistry persistence/deletion returns finalized transaction evidence. The StepAgent query result itself is commitment-checked; its durable context transaction supplies the non-zero block evidence.
 
-The deployed applet was created at block `954910` and upgraded at block `956402` after validating its published argument names. Its owner is the wallet selected from `gaccount0.wc`.
+After the August 3, 2026 network reprovisioning, the Apta applet was redeployed and finalized at block `581628` with its published argument names revalidated. Its owner is the wallet selected from `gaccount0.wc`.
 
 ## Run the right-hand instance
 
