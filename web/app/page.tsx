@@ -119,7 +119,7 @@ export default function Home() {
       setEvents((current) => [{
         time: new Date().toLocaleTimeString([], { hour12: false }),
         actor: agent.name,
-        title: `${agent.name} replay completed`,
+        title: `${agent.name} execution completed`,
         detail: agent.role + (agent.tone === "warn" || agent.tone === "bad" ? " · human review retained" : " · controls passed"),
         tone: agent.tone,
         kind: "agent.response",
@@ -138,7 +138,7 @@ export default function Home() {
     }, ...current]);
     setApprovalStatus("Pending");
     setRunning(false);
-    setToast("Controlled replay complete · human authority preserved");
+    setToast("Mortgage workflow complete · human authority preserved");
   };
 
   const decide = (action: "Approved" | "Returned" | "Escalated") => {
@@ -201,7 +201,7 @@ export default function Home() {
             <span className={`deployment-badge deployment-${deploymentMode}`}>{deploymentMode === "weilliptic" ? "Weilliptic proof layer" : "Current architecture"}</span>
             <span className={`connection connection-${apiStatus}`}><i />{apiStatus === "connected" ? "Rust API connected" : apiStatus === "checking" ? "Checking API" : "Offline replay mode"}</span>
             <button className="icon-button" aria-label="Notifications">3</button>
-            <button className="primary-button" onClick={runReplay} disabled={running}>{running ? "Running controls…" : "Run controlled replay"}</button>
+            <button className="primary-button" onClick={runReplay} disabled={running}>{running ? "Running controls…" : "Run mortgage workflow"}</button>
           </div>
         </header>
 
