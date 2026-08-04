@@ -107,3 +107,7 @@ The proof cache is process-local for this demo. A bank deployment would persist 
 - Agent-framework receipts: `https://docs.weilliptic.ai/docs/explainers/receipts-1-agent-frameworks/`
 - StepAgent human-in-the-loop: `https://docs.weilliptic.ai/docs/tutorials/step-agent-human-in-the-loop/`
 - Deploy applets: `https://docs.weilliptic.ai/docs/tutorials/deploy_applets/`
+
+The complete historical command record, current deployment evidence, wallet-workaround
+notes, source hashes, and reproduction checklist are in
+[`apta-weilliptic-deployment-runbook.md`](apta-weilliptic-deployment-runbook.md).
