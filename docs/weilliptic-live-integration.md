@@ -1,13 +1,15 @@
 # Live Weilliptic integration
 
-This branch has three genuine Weilliptic paths and no local receipt, encryption, or chain fallback.
+This branch implements three genuine Weilliptic paths and has no local receipt, encryption,
+or chain fallback. After the August 5 network restart, receipts and Cerebrum are live again;
+TCrypt remains intentionally unconfigured until the platform applet is restored.
 
 | Capability | Live implementation | Deployed reference |
 | --- | --- | --- |
 | Agent receipts | `weil_wallet::WeilClient::audit_with_result` | Weilliptic auditor resolved by WADK |
-| TCrypt payload protection | Published `mask` and `unmask` WIDL methods | `aaaaaa6l3gfeyp43iqr5yb733v3iwar4pomxpiecpeoafcpkkieuhl75xy` |
-| Cerebrum authority flow | Apta StepAgent `run`, `attach_context`, and `resume` | `aaaaaa4pk6ip5ksrpcefo2ul2kriolx4nlyb4bckbfwful2g6viinlxvua` |
-| Durable execution context | Cerebrum FlowRegistry persist/delete | `aaaaaaycxwcvoulggddmbyhiosqtz2gosagjbqkw6dml73ker7bcanxidm` |
+| TCrypt payload protection | Published `mask` and `unmask` WIDL methods | Awaiting platform restoration after the August 5 restart; set `WEILLIPTIC_TCRYPT_CONTRACT_ID` explicitly when available |
+| Cerebrum authority flow | Apta StepAgent `run`, `attach_context`, and `resume` | `aaaaaazpuwpposoe3dglhxa7ql4afj2fify6scbbolxvedm3ve2htgnafu` |
+| Durable execution context | Cerebrum FlowRegistry persist/delete | `aaaaaa5zf7gnqm3lu5pgvd6q5zlmm5kv6jyg4vvxmuxbpdme4hcayr6dzy` |
 
 `GET /api/weilliptic/status` reports `live_verified: true` only after that capability completes a real call in the current API process. `sandbox_fallback` is always false.
 
@@ -59,7 +61,7 @@ Ten selected fields are passed through `mask`; the intended recipient is immedia
 
 FlowRegistry persistence/deletion returns finalized transaction evidence. The StepAgent query result itself is commitment-checked; its durable context transaction supplies the non-zero block evidence.
 
-After the August 3, 2026 network reprovisioning, the Apta applet was redeployed and finalized at block `581628` with its published argument names revalidated. Its owner is the wallet selected from `gaccount0.wc`.
+After the August 5, 2026 network restart, the Apta applet was redeployed and finalized at block `44548` with its published argument names revalidated. A live `run` returned `Pending` at `HumanUnderwritingAuthority`; FlowRegistry persistence and cleanup finalized at blocks `49085` and `49236`. Its owner is the wallet selected from `gaccount0.wc`.
 
 ## Run the right-hand instance
 
@@ -70,7 +72,7 @@ cd /Users/anandr/Documents/GitHub/apta-weilliptic-live
 ./scripts/demo-weilliptic-live.sh
 ```
 
-The script defaults to API port `8311`, UI origin `4311`, the supplied wallet path, and the three deployed public contract IDs. Any value can be overridden through the corresponding environment variable.
+The script defaults to API port `8311`, UI origin `4311`, the supplied wallet path, and the current Apta and FlowRegistry contract IDs. Until Weilliptic restores TCrypt on the restarted network, supply its current public ID through `WEILLIPTIC_TCRYPT_CONTRACT_ID`; the API reports TCrypt as unconfigured rather than accepting the dead pre-restart address.
 
 Terminal 4:
 

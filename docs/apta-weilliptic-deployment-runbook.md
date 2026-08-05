@@ -16,28 +16,29 @@ The current deployment is:
 | Item | Current value |
 | --- | --- |
 | Applet name | `apta_mortgage_step_agent` |
-| Contract address | `aaaaaa4pk6ip5ksrpcefo2ul2kriolx4nlyb4bckbfwful2g6viinlxvua` |
+| Contract address | `aaaaaazpuwpposoe3dglhxa7ql4afj2fify6scbbolxvedm3ve2htgnafu` |
 | Deployment status | `Finalized` |
-| Deployment block | `581628` |
+| Deployment block | `44548` |
 | Transaction index | `0` |
-| Deployment batch | `e24de824d9fe16dc232343d7d4ae543b6e0218dcf2dbffce84c31645025062f3` |
-| Transaction ticket | `aaaaaazw47hjsqjbviudbhtwn2wcjrnrhc4uc3ab6peo6ht3ooor5vnjwu` |
-| Deployment time | `2026-08-03T19:52:06Z` |
-| WeilPod | `POD_fabcfd6bcceb46b983a07c43be343e56` |
-| Batch author | `p-guw1m-1.us-west1.main.weilliptic.net-8000` |
+| Deployment batch | `88f6fba5e930f7680b4b7a784a8eaf5a9b373c546c576d90fd3b3db02f6fac7f` |
+| Transaction ticket | `aaaaaa3jty32celpd2iqxcfknzxlqkmoidqhh4uznxow3frpu3yq4ozdzq` |
+| Deployment time | `2026-08-05T00:54:17Z` |
+| WeilPod | `POD_82eb83708a294c569aeb463514ef1e40` |
+| Batch author | `p-guw1m-2.us-west1.main.weilliptic.net-8000` |
 | Applet owner | `d9290afd2aee7943a1250ff256ad5961968767df8cfbbcfeadc9b4907b17f9020c4c9752` |
 | Source commit used for applet | `23c354198ae9558c5fa0bc5b9c6d4f84d09850fd` |
-| Configuration/documentation commit | `09a10eee3f06440dcdb5818089eea30beb7e9557` |
+| Previous configuration/documentation commit | `09a10eee3f06440dcdb5818089eea30beb7e9557` |
+| August 5 deployment record | Recorded in this checkpoint |
 | WADK release | `0.1.4` |
 | WADK source pin | `f919974d94ada6f42c30b14f87fb5c3827741afd` |
 
-The live Apta application also binds to two Weilliptic platform applets discovered and
-verified on the same current network:
+The live Apta application also depends on Weilliptic platform applets. FlowRegistry was
+discovered and verified on the current network; TCrypt is still awaiting restoration:
 
 | Platform capability | Contract address | Published interface used by Apta |
 | --- | --- | --- |
-| TCrypt | `aaaaaa6l3gfeyp43iqr5yb733v3iwar4pomxpiecpeoafcpkkieuhl75xy` | `mask(text)` and `unmask(hash, location)` |
-| FlowRegistry | `aaaaaaycxwcvoulggddmbyhiosqtz2gosagjbqkw6dml73ker7bcanxidm` | `get_execution_context`, `persist_execution_context`, and `delete_context` |
+| TCrypt | Awaiting restoration after the August 5 restart | `mask(text)` and `unmask(hash, location)` |
+| FlowRegistry | `aaaaaa5zf7gnqm3lu5pgvd6q5zlmm5kv6jyg4vvxmuxbpdme4hcayr6dzy` | `get_execution_context`, `persist_execution_context`, and `delete_context` |
 
 The auditor used for receipts is resolved by the WADK wallet client; Apta does not hard-code
 an auditor contract address.
@@ -605,6 +606,34 @@ cd /Users/anandr/Documents/GitHub/apta-weilliptic-live
 ```
 
 Restart the API after preflight before demonstrating the pending human gate again.
+
+## Redeployment after the 2026-08-05 network restart
+
+The restarted public network exposed a new us-west WeilPod and invalidated the August 3
+contract addresses. The official 0.1.4 CLI was re-downloaded, its published SHA-256 was
+verified, and the unchanged applet artifact was rebuilt and tested before deployment.
+
+| Item | Redeployed value |
+| --- | --- |
+| WeilPod | `POD_82eb83708a294c569aeb463514ef1e40` |
+| Apta StepAgent | `aaaaaazpuwpposoe3dglhxa7ql4afj2fify6scbbolxvedm3ve2htgnafu` |
+| FlowRegistry | `aaaaaa5zf7gnqm3lu5pgvd6q5zlmm5kv6jyg4vvxmuxbpdme4hcayr6dzy` |
+| Deployment status | `Finalized` |
+| Deployment block | `44548` |
+| Deployment batch | `88f6fba5e930f7680b4b7a784a8eaf5a9b373c546c576d90fd3b3db02f6fac7f` |
+| Deployment ticket | `aaaaaa3jty32celpd2iqxcfknzxlqkmoidqhh4uznxow3frpu3yq4ozdzq` |
+
+Post-deployment validation used real network calls:
+
+- `get_contract_details` returned the expected Apta WIDL and supplied-wallet owner;
+- StepAgent `run` returned `Pending` at `HumanUnderwritingAuthority`;
+- FlowRegistry persistence finalized at block `49085` and cleanup finalized at block `49236`;
+- `weil_wallet::WeilClient::audit_with_result` finalized a smoke receipt at block `48799`.
+
+TCrypt was not present in the smart-contract inventory on either current public WeilPod,
+and the former address returned `No Contract Metadata found`. No TCrypt replacement was
+fabricated or deployed from unofficial source. The demo launcher therefore requires the
+current platform TCrypt ID explicitly once Weilliptic restores that service.
 
 ## Security and operational notes for Weilliptic
 
