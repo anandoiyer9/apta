@@ -2,18 +2,18 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: rina_nirnaya
-      POSTGRES_USER: rina
-      POSTGRES_PASSWORD: rina
+      POSTGRES_DB: apta
+      POSTGRES_USER: apta
+      POSTGRES_PASSWORD: apta
     ports:
       - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rina -d rina_nirnaya"]
+      test: ["CMD-SHELL", "pg_isready -U apta -d apta"]
       interval: 3s
       timeout: 3s
       retries: 20
     volumes:
-      - rina-postgres:/var/lib/postgresql/data
+      - apta-postgres:/var/lib/postgresql/data
 
   api:
     build:
@@ -21,8 +21,8 @@ services:
       dockerfile: Dockerfile.api
     environment:
       APP_BIND: 0.0.0.0:8080
-      DATABASE_URL: postgres://rina:rina@postgres:5432/rina_nirnaya
-      RUST_LOG: info,rina_api=debug
+      DATABASE_URL: postgres://apta:apta@postgres:5432/apta
+      RUST_LOG: info,apta_api=debug
     ports:
       - "8080:8080"
     depends_on:
@@ -33,11 +33,11 @@ services:
     build:
       context: ./web
       args:
-        NEXT_PUBLIC_RINA_API_BASE: http://127.0.0.1:8080
+        NEXT_PUBLIC_APTA_API_BASE: http://127.0.0.1:8080
     ports:
       - "3000:3000"
     depends_on:
       - api
 
 volumes:
-  rina-postgres:
+  apta-postgres:

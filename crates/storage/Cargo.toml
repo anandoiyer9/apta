@@ -1,5 +1,5 @@
 [package]
-name = "rina-storage"
+name = "apta-storage"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
-rina-domain.workspace = true
+apta-domain.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true

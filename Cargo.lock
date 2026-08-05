@@ -27,6 +27,63 @@ dependencies = [
 ]
 
 [[package]]
+name = "apta-api"
+version = "0.1.0"
+dependencies = [
+ "apta-domain",
+ "apta-orchestrator",
+ "apta-storage",
+ "async-stream",
+ "axum",
+ "chrono",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "apta-domain"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "apta-orchestrator"
+version = "0.1.0"
+dependencies = [
+ "apta-domain",
+ "apta-storage",
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "apta-storage"
+version = "0.1.0"
+dependencies = [
+ "apta-domain",
+ "async-trait",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "async-stream"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1147,63 +1204,6 @@ name = "regex-syntax"
 version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
-
-[[package]]
-name = "rina-api"
-version = "0.1.0"
-dependencies = [
- "async-stream",
- "axum",
- "chrono",
- "futures-util",
- "rina-domain",
- "rina-orchestrator",
- "rina-storage",
- "serde",
- "serde_json",
- "tokio",
- "tower",
- "tower-http",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "rina-domain"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "serde",
- "thiserror",
-]
-
-[[package]]
-name = "rina-orchestrator"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "rina-domain",
- "rina-storage",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "rina-storage"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "rina-domain",
- "serde_json",
- "sha2",
- "sqlx",
- "thiserror",
- "tokio",
-]
 
 [[package]]
 name = "ring"

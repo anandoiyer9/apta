@@ -4,13 +4,13 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY apps ./apps
 COPY crates ./crates
 COPY migrations ./migrations
-RUN cargo build --release -p rina-api
+RUN cargo build --release -p apta-api
 
 FROM debian:bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
-COPY --from=build /build/target/release/rina-api /usr/local/bin/rina-api
+COPY --from=build /build/target/release/apta-api /usr/local/bin/apta-api
 ENV APP_BIND=0.0.0.0:8080
 EXPOSE 8080
-ENTRYPOINT ["rina-api"]
+ENTRYPOINT ["apta-api"]

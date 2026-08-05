@@ -1,6 +1,6 @@
 # Charaka constellation lineage
 
-The concrete reference is the private repository `weilliptic-charaka-rust-voice-agent-constellation-demo`, including its `main` and `WEILLIPTIC` branches. Apta (whose repository and internal packages retain the original Rina identifiers) preserves selected orchestration, privacy, trace, receipt, and testing patterns. It does **not** port or use Charaka's voice, audio, telephony, speech, or conversational-agent stack.
+The concrete reference is the private repository `weilliptic-charaka-rust-voice-agent-constellation-demo`, including its `main` and `WEILLIPTIC` branches. Apta preserves selected orchestration, privacy, trace, receipt, and testing patterns. It does **not** port or use Charaka's voice, audio, telephony, speech, or conversational-agent stack.
 
 ## Patterns to carry forward
 

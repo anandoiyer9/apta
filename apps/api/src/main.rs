@@ -1,4 +1,4 @@
-use rina_api::engine_from_environment;
+use apta_api::engine_from_environment;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -11,7 +11,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let (engine, persistence_mode) = engine_from_environment().await?;
-    let app = rina_api::app(engine, persistence_mode);
+    let app = apta_api::app(engine, persistence_mode);
     let bind = std::env::var("APP_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let listener = TcpListener::bind(&bind).await?;
     tracing::info!(%bind, "Apta mortgage operations control plane listening");

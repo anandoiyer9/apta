@@ -44,14 +44,14 @@ Prerequisites: Rust 1.97.1, Node.js 22.13+, and npm. PostgreSQL is optional.
 Terminal 1:
 
 ```bash
-cargo run -p rina-api
+cargo run -p apta-api
 ```
 
 Without `DATABASE_URL`, the API starts with an in-memory synthetic portfolio. To use PostgreSQL:
 
 ```bash
-export DATABASE_URL=postgres://rina:rina@127.0.0.1:5432/rina_nirnaya
-cargo run -p rina-api
+export DATABASE_URL=postgres://anandr@127.0.0.1:5432/apta
+cargo run -p apta-api
 ```
 
 Terminal 2:
@@ -67,9 +67,9 @@ Open the local URL printed by the web development server. The workbench reports 
 If the default ports are occupied, run the API and UI on a dedicated pair:
 
 ```bash
-APP_BIND=127.0.0.1:8310 APP_CORS_ORIGINS=http://localhost:4310 cargo run -p rina-api
+APP_BIND=127.0.0.1:8310 APP_CORS_ORIGINS=http://localhost:4310 cargo run -p apta-api
 cd web
-NEXT_PUBLIC_RINA_API_BASE=http://127.0.0.1:8310 npm run dev -- --port 4310
+NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8310 npm run dev -- --port 4310
 ```
 
 Alternatively, with Docker available:
@@ -129,7 +129,10 @@ npm run lint
 
 The key design documents are [real-agentic mortgage rebuild](docs/real-agentic-mortgage-rebuild.md), [core demo](docs/core-demo.md), [mortgage workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), [dual-instance video demo](docs/video-demo-runbook.md), and [Charaka lineage](docs/charaka-lineage.md).
 
-The repository and Rust package identifiers retain the original `rina-nirnaya` / `rina-*` names to preserve history and avoid a disruptive package migration. Apta is the product/display identity.
+For the normalized local PostgreSQL schemas, DBeaver connection, verification,
+and presentation queries, see the [Apta database demo guide](docs/database-demo.md).
+
+The product, Rust packages, API service, environment variables, and active PostgreSQL database use the Apta identity. Historical Git references may still contain the former project name.
 
 ## Security stance
 

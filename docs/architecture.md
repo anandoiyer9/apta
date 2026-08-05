@@ -17,8 +17,8 @@ This is a web application and background workflow system, not a voice or chatbot
 
 Start with a modular monolith and two processes:
 
-- `rina-api`: Axum REST/SSE boundary, authentication integration, redacted view models, and commands.
-- `rina-worker`: Tokio workflow runner, agent/tool execution, deadline scheduling, and transactional outbox publisher.
+- `apta-api`: Axum REST/SSE boundary, authentication integration, redacted view models, and commands.
+- `apta-worker`: Tokio workflow runner, agent/tool execution, deadline scheduling, and transactional outbox publisher.
 
 Internal Rust crates should own domain boundaries:
 
@@ -73,7 +73,7 @@ Agents exchange typed tasks, not unconstrained chat transcripts. A task contains
 
 ```json
 {
-  "schema": "rina.agent-task/v1",
+  "schema": "apta.agent-task/v1",
   "task_id": "task_...",
   "correlation_id": "corr_...",
   "application_ref": "app_...",
@@ -85,7 +85,7 @@ Agents exchange typed tasks, not unconstrained chat transcripts. A task contains
   "policy_snapshot_id": "policy_...",
   "model_snapshot_id": null,
   "classification": "restricted",
-  "required_output_schema": "rina.income-findings/v1",
+  "required_output_schema": "apta.income-findings/v1",
   "deadline": "..."
 }
 ```

@@ -16,9 +16,9 @@ The data is intentionally synthetic but operationally realistic. Do not introduc
 From the repository parent directory:
 
 ```bash
-git -C rina-nirnaya fetch origin
-git -C rina-nirnaya worktree add ../apta-main origin/main
-git -C rina-nirnaya worktree add ../apta-weilliptic origin/weilliptic
+git -C apta fetch origin
+git -C apta worktree add ../apta-main origin/main
+git -C apta worktree add ../apta-weilliptic origin/weilliptic
 ```
 
 Refresh the detached demo worktrees before filming by removing and recreating them, or by checking out the tagged revisions documented in the release notes. Do not switch a branch underneath a running process.
@@ -29,14 +29,14 @@ Terminal 1:
 
 ```bash
 cd /Users/anandr/Documents/GitHub/apta-main
-APP_BIND=127.0.0.1:8310 APP_CORS_ORIGINS=http://localhost:4310 cargo run -p rina-api
+APP_BIND=127.0.0.1:8310 APP_CORS_ORIGINS=http://localhost:4310 cargo run -p apta-api
 ```
 
 Terminal 2:
 
 ```bash
 cd /Users/anandr/Documents/GitHub/apta-main/web
-NEXT_PUBLIC_RINA_API_BASE=http://127.0.0.1:8310 npm run dev -- --port 4310
+NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8310 npm run dev -- --port 4310
 ```
 
 ## Start the right deployment
@@ -45,14 +45,14 @@ Terminal 3:
 
 ```bash
 cd /Users/anandr/Documents/GitHub/apta-weilliptic
-APP_BIND=127.0.0.1:8311 APP_CORS_ORIGINS=http://localhost:4311 cargo run -p rina-api
+APP_BIND=127.0.0.1:8311 APP_CORS_ORIGINS=http://localhost:4311 cargo run -p apta-api
 ```
 
 Terminal 4:
 
 ```bash
 cd /Users/anandr/Documents/GitHub/apta-weilliptic/web
-NEXT_PUBLIC_RINA_API_BASE=http://127.0.0.1:8311 npm run dev -- --port 4311
+NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8311 npm run dev -- --port 4311
 ```
 
 ## Two-minute choreography

@@ -1,5 +1,5 @@
 [package]
-name = "rina-orchestrator"
+name = "apta-orchestrator"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,8 +8,8 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 chrono.workspace = true
-rina-domain.workspace = true
-rina-storage.workspace = true
+apta-domain.workspace = true
+apta-storage.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
-use async_trait::async_trait;
-use chrono::Utc;
-use rina_domain::{
+use apta_domain::{
     AgentKind, ApplicationDetail, ApplicationId, ApprovalAction, ApprovalCommand, ApprovalRequest,
     ApprovalRequirement, ApprovalStatus, DecisionFactor, Disposition, EvidenceRef,
     PortfolioMetrics, PortfolioView, TimelineEvent, WorkStatus, WorkflowRunResult,
     WorkflowSnapshot, WorkflowStage,
 };
-use rina_storage::{DynCaseRepository, StorageError};
+use apta_storage::{DynCaseRepository, StorageError};
+use async_trait::async_trait;
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -201,7 +201,7 @@ impl LoanEngine {
                     .filter(|application| {
                         application.deadlines.iter().any(|deadline| {
                             deadline.blocking
-                                && matches!(deadline.status, rina_domain::DeadlineStatus::Blocked)
+                                && matches!(deadline.status, apta_domain::DeadlineStatus::Blocked)
                         })
                     })
                     .count() as u32,
@@ -606,11 +606,11 @@ fn scripted(
 mod tests {
     use std::sync::Arc;
 
-    use rina_domain::{
+    use apta_domain::{
         AgentKind, ApplicationId, ApprovalAction, ApprovalCommand, ApprovalRequirement,
         ApprovalStatus, Disposition, WorkflowStage,
     };
-    use rina_storage::MemoryCaseRepository;
+    use apta_storage::MemoryCaseRepository;
 
     use super::{
         ApprovalContext, LoanEngine, RedactedTraceEvent, TraceActor, TraceKind, TraceOutcome,

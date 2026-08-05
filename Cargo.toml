@@ -19,9 +19,9 @@ axum = "0.8"
 async-stream = "0.3"
 chrono = { version = "0.4", features = ["serde"] }
 futures-util = "0.3"
-rina-domain = { path = "crates/domain" }
-rina-orchestrator = { path = "crates/orchestrator" }
-rina-storage = { path = "crates/storage" }
+apta-domain = { path = "crates/domain" }
+apta-orchestrator = { path = "crates/orchestrator" }
+apta-storage = { path = "crates/storage" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

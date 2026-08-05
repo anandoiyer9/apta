@@ -5,7 +5,7 @@ The transliterations below are product-friendly approximations. Have a Sanskrit 
 | Name | Devanagari | Approximate sense | Best fit |
 | --- | --- | --- | --- |
 | **Apta** | आप्त | Trusted, reliable, authoritative | Recommended display identity; subtle Sanskrit origin with an enterprise software cadence |
-| **Rina Nirnaya** | ऋण निर्णय | Loan/debt decision | Original repository and internal package identity |
+| **Former internal name** | — | Historical project identity | Retained only in Git history and old remote references |
 | **Pramana** | प्रमाण | Evidence, proof, valid means of knowledge | Evidence and decision-intelligence platform |
 | **Nyaya** | न्याय | Justice, rule, reasoning, logical method | Fair and explainable decisioning layer |
 | **Artha** | अर्थ | Value, wealth, purpose | Consumer-facing bank or broad financial platform |
@@ -20,6 +20,6 @@ The transliterations below are product-friendly approximations. Have a Sanskrit 
 
 ## Recommendation
 
-Use **Apta Mortgage Operations** in the product and demo UI. Retain **Rina Nirnaya** in repository history and internal Rust package identifiers until a coordinated package migration is worthwhile. Prefer plain English subsystem labels—Evidence graph, Policy engine, and Operations telemetry—so the Sanskrit lineage remains understated rather than ornamental.
+Use **Apta Mortgage Operations** consistently in the product, demo UI, Rust packages, API service, environment variables, and database. Prefer plain English subsystem labels—Evidence graph, Policy engine, and Operations telemetry—so the Sanskrit lineage remains understated rather than ornamental.
 
-ASCII code and repository identifiers intentionally omit diacritics: `rina-nirnaya`, `pramana`, `sutra`, and `samvada`.
+ASCII code and repository identifiers intentionally use `apta`.

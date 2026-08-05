@@ -1,5 +1,8 @@
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
+use apta_domain::ApprovalCommand;
+use apta_orchestrator::{LoanEngine, OrchestratorError};
+use apta_storage::{DynCaseRepository, MemoryCaseRepository, PostgresCaseRepository};
 use async_stream::stream;
 use axum::{
     Json, Router,
@@ -8,9 +11,6 @@ use axum::{
     response::{IntoResponse, Response, sse::Event, sse::KeepAlive, sse::Sse},
     routing::{get, post},
 };
-use rina_domain::ApprovalCommand;
-use rina_orchestrator::{LoanEngine, OrchestratorError};
-use rina_storage::{DynCaseRepository, MemoryCaseRepository, PostgresCaseRepository};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
@@ -88,7 +88,7 @@ fn allowed_browser_origins() -> Vec<HeaderValue> {
 async fn health(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "status": "ok",
-        "service": "rina-api",
+        "service": "apta-api",
         "version": env!("CARGO_PKG_VERSION"),
         "persistence": state.persistence_mode,
         "data_classification": "synthetic_only"
@@ -176,7 +176,7 @@ struct ApiError {
 impl From<OrchestratorError> for ApiError {
     fn from(error: OrchestratorError) -> Self {
         let (status, code) = match &error {
-            OrchestratorError::Storage(rina_storage::StorageError::NotFound(_))
+            OrchestratorError::Storage(apta_storage::StorageError::NotFound(_))
             | OrchestratorError::ApprovalNotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             OrchestratorError::VersionConflict { .. }
             | OrchestratorError::ApprovalAlreadyDecided(_) => {
@@ -234,12 +234,12 @@ impl IntoResponse for ApiError {
 mod tests {
     use std::sync::Arc;
 
+    use apta_orchestrator::LoanEngine;
+    use apta_storage::MemoryCaseRepository;
     use axum::{
         body::Body,
         http::{Request, StatusCode},
     };
-    use rina_orchestrator::LoanEngine;
-    use rina_storage::MemoryCaseRepository;
     use tower::ServiceExt;
 
     #[tokio::test]

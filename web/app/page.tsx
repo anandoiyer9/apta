@@ -78,7 +78,7 @@ export default function Home() {
   const copy = viewCopy[view];
 
   useEffect(() => {
-    const base = process.env.NEXT_PUBLIC_RINA_API_BASE ?? "http://127.0.0.1:8080";
+    const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? "http://127.0.0.1:8080";
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 1200);
     fetch(`${base}/api/health`, { signal: controller.signal })
@@ -108,7 +108,7 @@ export default function Home() {
     setRunning(true);
     setCompletedAgents([]);
     setEvents([]);
-    const base = process.env.NEXT_PUBLIC_RINA_API_BASE ?? "http://127.0.0.1:8080";
+    const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? "http://127.0.0.1:8080";
     if (apiStatus === "connected") {
       fetch(`${base}/api/applications/${selected.appId}/run`, { method: "POST" }).catch(() => undefined);
     }
