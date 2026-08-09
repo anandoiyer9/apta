@@ -2,9 +2,12 @@ use std::sync::Arc;
 
 use apta_domain::{
     AgentKind, ApplicationDetail, ApplicationId, ApprovalAction, ApprovalCommand, ApprovalRequest,
-    ApprovalRequirement, ApprovalStatus, DecisionFactor, Disposition, EvidenceRef,
-    PortfolioMetrics, PortfolioView, TimelineEvent, WorkStatus, WorkflowRunResult,
-    WorkflowSnapshot, WorkflowStage,
+    ApprovalRequirement, ApprovalStatus, AuthoritySnapshot, CommitmentRef, DataClassification,
+    DecisionFactor, Disposition, EvidenceRef, PortfolioMetrics, PortfolioView, PrincipalRef,
+    PrincipalType, ReceiptFailurePolicy, ReceiptHandling, ReceiptRecord, ReceiptRequest,
+    ReceiptSubject, TimelineEvent, TrustError, VerificationResult, VerificationStatus, WorkStatus,
+    WorkflowRunResult, WorkflowSnapshot, WorkflowStage, canonical_commitment,
+    canonical_evidence_commitment,
 };
 use apta_storage::{DynCaseRepository, StorageError};
 use async_trait::async_trait;
@@ -13,6 +16,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use tokio::{sync::broadcast, task::JoinSet, time::Duration};
+
+mod receipts;
+
+pub use receipts::{
+    DynReceiptProvider, MockReceiptProvider, ReceiptProvider, ReceiptProviderError,
+};
 
 /// Structured, purpose-scoped work. It deliberately cannot carry raw document bytes,
 /// a full SSN, an unconstrained prompt transcript, or arbitrary application JSON.
@@ -150,18 +159,32 @@ pub enum OrchestratorError {
     SeparationOfDuties,
     #[error("specialist task failed: {0}")]
     Agent(String),
+    #[error("receipt contract error: {0}")]
+    Trust(#[from] TrustError),
 }
 
 #[derive(Clone)]
 pub struct LoanEngine {
     repository: DynCaseRepository,
+    receipt_provider: DynReceiptProvider,
     events: broadcast::Sender<TimelineEvent>,
 }
 
 impl LoanEngine {
     pub fn new(repository: DynCaseRepository) -> Self {
+        Self::with_receipt_provider(repository, Arc::new(MockReceiptProvider::new()))
+    }
+
+    pub fn with_receipt_provider(
+        repository: DynCaseRepository,
+        receipt_provider: DynReceiptProvider,
+    ) -> Self {
         let (events, _) = broadcast::channel(512);
-        Self { repository, events }
+        Self {
+            repository,
+            receipt_provider,
+            events,
+        }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<TimelineEvent> {
@@ -220,7 +243,45 @@ impl LoanEngine {
     /// concurrently, then Rust applies their typed effects and opens any required human gate.
     pub async fn run_workflow(&self, id: &str) -> Result<WorkflowRunResult, OrchestratorError> {
         let mut application = self.repository.get(id).await?;
-        let run_id = format!("run-{}", Utc::now().timestamp_millis());
+        let occurred_at = Utc::now();
+        let run_id = format!("run-{}", occurred_at.format("%Y%m%dT%H%M%S%.3fZ"));
+        let receipt_request = workflow_replay_receipt_request(&application, &run_id, occurred_at)?;
+        let mut receipt_record = ReceiptRecord::pending(
+            application.summary.id.0.clone(),
+            self.receipt_provider.provider_code(),
+            ReceiptHandling::Synchronous,
+            ReceiptFailurePolicy::CommitThenReconcile,
+            receipt_request,
+        )?;
+        self.repository
+            .upsert_receipt_record(receipt_record.clone())
+            .await?;
+        match self
+            .receipt_provider
+            .issue_receipt(&receipt_record.request)
+            .await
+        {
+            Ok(receipt) => {
+                let verification = match self.receipt_provider.verify_receipt(&receipt).await {
+                    Ok(verification) => verification,
+                    Err(error) => VerificationResult {
+                        receipt_id: receipt.receipt_id.clone(),
+                        provider: self.receipt_provider.provider_code().into(),
+                        status: VerificationStatus::ProviderUnavailable,
+                        verified: false,
+                        checked_at: occurred_at,
+                        failure_codes: vec![error.safe_code().into()],
+                    },
+                };
+                receipt_record.mark_issued(receipt, verification)?;
+            }
+            Err(error) => {
+                receipt_record.mark_issuance_failed(error.safe_code(), occurred_at)?;
+            }
+        }
+        self.repository
+            .upsert_receipt_record(receipt_record.clone())
+            .await?;
         let workflow = WorkflowSnapshot {
             application_id: application.summary.id.clone(),
             stage: application.summary.stage.clone(),
@@ -353,6 +414,7 @@ impl LoanEngine {
             emitted_events: emitted,
             degraded_agents: degraded,
             run_id,
+            receipt: receipt_record,
         })
     }
 
@@ -460,6 +522,80 @@ impl LoanEngine {
     }
 }
 
+fn workflow_replay_receipt_request(
+    application: &ApplicationDetail,
+    run_id: &str,
+    occurred_at: chrono::DateTime<Utc>,
+) -> Result<ReceiptRequest, TrustError> {
+    let evidence_refs = application
+        .evidence
+        .iter()
+        .map(|evidence| {
+            let digest = canonical_commitment(evidence)?;
+            Ok(EvidenceRef {
+                id: evidence.id.clone(),
+                sha256: digest
+                    .as_str()
+                    .strip_prefix("sha256:")
+                    .expect("commitment format is controlled")
+                    .into(),
+                source_kind: "application_evidence".into(),
+                version: 1,
+            })
+        })
+        .collect::<Result<Vec<_>, TrustError>>()?;
+    let evidence_commitment = canonical_evidence_commitment(&evidence_refs)?;
+    let principal = PrincipalRef::new(PrincipalType::Service, "service:apta-api")?;
+    let subject = ReceiptSubject {
+        action: "mortgage.workflow.replay_requested.v1".into(),
+        resource_type: "mortgage_application".into(),
+        resource_id: application.summary.id.0.clone(),
+    };
+    let authority = AuthoritySnapshot {
+        authority_snapshot_id: "authority:apta-api:workflow-replay:v1".into(),
+        principal: principal.clone(),
+        action: subject.action.clone(),
+        resource_type: subject.resource_type.clone(),
+        resource_id: subject.resource_id.clone(),
+        permissions: vec!["workflow.replay.execute".into()],
+        delegated_by: None,
+        assurance_level: "service_identity".into(),
+        authority_version: "local-demo-v1".into(),
+        resolved_at: occurred_at,
+        expires_at: None,
+    };
+    let application_commitment = canonical_commitment(application)?;
+    let policy_commitment =
+        apta_domain::Sha256Commitment::from_bytes(application.versions.policy.as_bytes());
+    let run_commitment = canonical_commitment(&serde_json::json!({
+        "action": "workflow_replay_accepted",
+        "application_id": application.summary.id.0,
+        "decision_version": application.decision.decision_version,
+        "run_id": run_id,
+    }))?;
+
+    Ok(ReceiptRequest {
+        request_id: format!("receipt-request:{run_id}"),
+        receipt_version: "1".into(),
+        idempotency_key: format!("workflow-replay:{run_id}"),
+        correlation_id: format!("correlation:{run_id}"),
+        subject,
+        principal,
+        authority,
+        data_classification: DataClassification::Restricted,
+        evidence_refs,
+        evidence_commitment: evidence_commitment.clone(),
+        input_commitments: vec![
+            CommitmentRef::new("application_snapshot", application_commitment),
+            CommitmentRef::new("evidence_set", evidence_commitment),
+            CommitmentRef::new("policy_bundle", policy_commitment),
+        ],
+        output_commitments: vec![CommitmentRef::new("workflow_run", run_commitment)],
+        occurred_at,
+        previous_receipt: None,
+    })
+}
+
 fn role_satisfies(actual: &ApprovalRequirement, required: &ApprovalRequirement) -> bool {
     fn rank(role: &ApprovalRequirement) -> u8 {
         match role {
@@ -525,8 +661,14 @@ impl Agent for ScriptedAgent {
             summary: self.summary.into(),
             evidence: vec![EvidenceRef {
                 id: format!("ev_replay_{:?}", self.kind),
-                sha256: "restricted-evidence-hash".into(),
+                sha256: apta_domain::Sha256Commitment::from_bytes(
+                    format!("synthetic-replay-evidence:{:?}", self.kind).as_bytes(),
+                )
+                .as_str()
+                .trim_start_matches("sha256:")
+                .into(),
                 source_kind: "synthetic_demo".into(),
+                version: 1,
             }],
             findings: vec![],
             confidence_basis_points: 9_850,
@@ -608,13 +750,13 @@ mod tests {
 
     use apta_domain::{
         AgentKind, ApplicationId, ApprovalAction, ApprovalCommand, ApprovalRequirement,
-        ApprovalStatus, Disposition, WorkflowStage,
+        ApprovalStatus, Disposition, ReceiptFailurePolicy, ReceiptStatus, WorkflowStage,
     };
-    use apta_storage::MemoryCaseRepository;
+    use apta_storage::{CaseRepository, MemoryCaseRepository};
 
     use super::{
-        ApprovalContext, LoanEngine, RedactedTraceEvent, TraceActor, TraceKind, TraceOutcome,
-        required_approval,
+        ApprovalContext, LoanEngine, MockReceiptProvider, RedactedTraceEvent, TraceActor,
+        TraceKind, TraceOutcome, required_approval,
     };
 
     #[test]
@@ -657,7 +799,7 @@ mod tests {
     #[tokio::test]
     async fn runs_constellation_and_enforces_human_gate() {
         let repository = Arc::new(MemoryCaseRepository::seeded());
-        let engine = LoanEngine::new(repository);
+        let engine = LoanEngine::new(repository.clone());
         let result = engine
             .run_workflow("app_demo_001")
             .await
@@ -667,6 +809,52 @@ mod tests {
             matches!(approval.status, ApprovalStatus::Pending)
                 && approval.decision_version == result.application.decision.decision_version
         }));
+        assert_eq!(result.receipt.status, ReceiptStatus::Issued);
+        assert!(
+            result
+                .receipt
+                .verification
+                .as_ref()
+                .is_some_and(|verification| verification.verified)
+        );
+        let persisted = repository
+            .receipt_record(&result.receipt.request.request_id)
+            .await
+            .expect("load receipt")
+            .expect("persisted receipt");
+        assert_eq!(persisted, result.receipt);
+    }
+
+    #[tokio::test]
+    async fn replay_continues_with_an_explicit_failed_receipt_for_reconciliation() {
+        let repository = Arc::new(MemoryCaseRepository::seeded());
+        let engine = LoanEngine::with_receipt_provider(
+            repository.clone(),
+            Arc::new(MockReceiptProvider::unavailable()),
+        );
+        let result = engine
+            .run_workflow("app_demo_001")
+            .await
+            .expect("commit-then-reconcile keeps the low-risk replay available");
+        assert_eq!(result.receipt.status, ReceiptStatus::IssuanceFailed);
+        assert_eq!(
+            result.receipt.failure_policy,
+            ReceiptFailurePolicy::CommitThenReconcile
+        );
+        assert_eq!(
+            result.receipt.failure_code.as_deref(),
+            Some("receipt_provider_unavailable")
+        );
+        assert_eq!(
+            result.application.summary.stage,
+            WorkflowStage::DecisionReview
+        );
+        let persisted = repository
+            .receipt_record(&result.receipt.request.request_id)
+            .await
+            .expect("load receipt")
+            .expect("failed receipt remains visible");
+        assert_eq!(persisted.status, ReceiptStatus::IssuanceFailed);
     }
 
     #[tokio::test]

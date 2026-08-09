@@ -5,10 +5,12 @@ use apta_domain::{
     ApprovalRequirement, ApprovalStatus, AusFinding, BorrowerProfile, CalculatedMetric,
     ConditionRecord, ConditionStatus, ConditionTiming, DeadlineRecord, DeadlineStatus,
     DecisionFactor, DecisionPackage, Disposition, DocumentRecord, EvidenceItem, EvidenceRef,
-    LoanRequest, PricingSnapshot, PropertyProfile, QualityControlSummary, RiskLevel, TimelineEvent,
-    VersionManifest, WorkStatus, WorkflowStage,
+    LoanRequest, PricingSnapshot, PropertyProfile, QualityControlSummary, ReceiptFailurePolicy,
+    ReceiptHandling, ReceiptRecord, ReceiptStatus, RiskLevel, TimelineEvent, VersionManifest,
+    WorkStatus, WorkflowStage,
 };
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
@@ -25,6 +27,10 @@ pub enum StorageError {
     Migration(#[from] sqlx::migrate::MigrateError),
     #[error("snapshot serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
+    #[error("receipt request {0} conflicts with an existing canonical request")]
+    ReceiptConflict(String),
+    #[error("receipt record contains unknown {field} value {value}")]
+    InvalidReceiptRecord { field: &'static str, value: String },
 }
 
 #[async_trait]
@@ -37,12 +43,16 @@ pub trait CaseRepository: Send + Sync {
         application_id: &str,
         event: &TimelineEvent,
     ) -> Result<(), StorageError>;
+    async fn upsert_receipt_record(&self, record: ReceiptRecord) -> Result<(), StorageError>;
+    async fn receipt_record(&self, request_id: &str)
+    -> Result<Option<ReceiptRecord>, StorageError>;
 }
 
 pub type DynCaseRepository = Arc<dyn CaseRepository>;
 
 pub struct MemoryCaseRepository {
     cases: RwLock<BTreeMap<String, ApplicationDetail>>,
+    receipts: RwLock<BTreeMap<String, ReceiptRecord>>,
 }
 
 impl MemoryCaseRepository {
@@ -53,6 +63,7 @@ impl MemoryCaseRepository {
             .collect();
         Self {
             cases: RwLock::new(cases),
+            receipts: RwLock::new(BTreeMap::new()),
         }
     }
 }
@@ -86,6 +97,25 @@ impl CaseRepository for MemoryCaseRepository {
         _event: &TimelineEvent,
     ) -> Result<(), StorageError> {
         Ok(())
+    }
+
+    async fn upsert_receipt_record(&self, record: ReceiptRecord) -> Result<(), StorageError> {
+        let request_id = record.request.request_id.clone();
+        let mut receipts = self.receipts.write().await;
+        if let Some(existing) = receipts.get(&request_id)
+            && existing.request_commitment != record.request_commitment
+        {
+            return Err(StorageError::ReceiptConflict(request_id));
+        }
+        receipts.insert(request_id, record);
+        Ok(())
+    }
+
+    async fn receipt_record(
+        &self,
+        request_id: &str,
+    ) -> Result<Option<ReceiptRecord>, StorageError> {
+        Ok(self.receipts.read().await.get(request_id).cloned())
     }
 }
 
@@ -199,6 +229,180 @@ impl CaseRepository for PostgresCaseRepository {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    async fn upsert_receipt_record(&self, record: ReceiptRecord) -> Result<(), StorageError> {
+        let request_envelope = serde_json::to_value(&record.request)?;
+        let receipt_envelope = record
+            .receipt
+            .as_ref()
+            .map(serde_json::to_value)
+            .transpose()?;
+        let verification_result = record
+            .verification
+            .as_ref()
+            .map(serde_json::to_value)
+            .transpose()?;
+        let receipt_id = record
+            .receipt
+            .as_ref()
+            .map(|receipt| receipt.receipt_id.as_str());
+        let result = sqlx::query(
+            "INSERT INTO apta_evidence.receipt_records \
+             (receipt_request_id, application_id, action, resource_type, resource_id, \
+              provider_code, handling_mode, failure_policy, receipt_status, idempotency_key, \
+              request_commitment_sha256, evidence_commitment_sha256, request_envelope, \
+              receipt_id, receipt_envelope, verification_result, failure_code, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) \
+             ON CONFLICT (receipt_request_id) DO UPDATE SET \
+              receipt_status = EXCLUDED.receipt_status, receipt_id = EXCLUDED.receipt_id, \
+              receipt_envelope = EXCLUDED.receipt_envelope, \
+              verification_result = EXCLUDED.verification_result, \
+              failure_code = EXCLUDED.failure_code, updated_at = EXCLUDED.updated_at \
+             WHERE apta_evidence.receipt_records.request_commitment_sha256 = \
+                   EXCLUDED.request_commitment_sha256",
+        )
+        .bind(&record.request.request_id)
+        .bind(&record.application_id)
+        .bind(&record.request.subject.action)
+        .bind(&record.request.subject.resource_type)
+        .bind(&record.request.subject.resource_id)
+        .bind(&record.provider)
+        .bind(receipt_handling_label(&record.handling))
+        .bind(receipt_failure_policy_label(&record.failure_policy))
+        .bind(receipt_status_label(&record.status))
+        .bind(&record.request.idempotency_key)
+        .bind(record.request_commitment.as_str())
+        .bind(record.request.evidence_commitment.as_str())
+        .bind(request_envelope)
+        .bind(receipt_id)
+        .bind(receipt_envelope)
+        .bind(verification_result)
+        .bind(&record.failure_code)
+        .bind(record.created_at)
+        .bind(record.updated_at)
+        .execute(&self.pool)
+        .await?;
+        if result.rows_affected() == 0 {
+            return Err(StorageError::ReceiptConflict(record.request.request_id));
+        }
+        Ok(())
+    }
+
+    async fn receipt_record(
+        &self,
+        request_id: &str,
+    ) -> Result<Option<ReceiptRecord>, StorageError> {
+        let Some(row) = sqlx::query(
+            "SELECT application_id, provider_code, handling_mode, failure_policy, receipt_status, \
+                    request_commitment_sha256, request_envelope, receipt_envelope, \
+                    verification_result, failure_code, created_at, updated_at \
+             FROM apta_evidence.receipt_records WHERE receipt_request_id = $1",
+        )
+        .bind(request_id)
+        .fetch_optional(&self.pool)
+        .await?
+        else {
+            return Ok(None);
+        };
+
+        let request: apta_domain::ReceiptRequest =
+            serde_json::from_value(row.try_get("request_envelope")?)?;
+        let commitment = apta_domain::Sha256Commitment::parse(
+            row.try_get::<String, _>("request_commitment_sha256")?,
+        )
+        .map_err(|error| {
+            StorageError::Serialization(serde_json::Error::io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                error.to_string(),
+            )))
+        })?;
+        let receipt = row
+            .try_get::<Option<Value>, _>("receipt_envelope")?
+            .map(serde_json::from_value)
+            .transpose()?;
+        let verification = row
+            .try_get::<Option<Value>, _>("verification_result")?
+            .map(serde_json::from_value)
+            .transpose()?;
+        Ok(Some(ReceiptRecord {
+            application_id: row.try_get("application_id")?,
+            provider: row.try_get("provider_code")?,
+            handling: parse_receipt_handling(row.try_get("handling_mode")?)?,
+            failure_policy: parse_receipt_failure_policy(row.try_get("failure_policy")?)?,
+            status: parse_receipt_status(row.try_get("receipt_status")?)?,
+            request,
+            request_commitment: commitment,
+            receipt,
+            verification,
+            failure_code: row.try_get("failure_code")?,
+            created_at: row.try_get::<DateTime<Utc>, _>("created_at")?,
+            updated_at: row.try_get::<DateTime<Utc>, _>("updated_at")?,
+        }))
+    }
+}
+
+fn receipt_status_label(status: &ReceiptStatus) -> &'static str {
+    match status {
+        ReceiptStatus::NotRequired => "not_required",
+        ReceiptStatus::Pending => "pending",
+        ReceiptStatus::Issued => "issued",
+        ReceiptStatus::VerificationFailed => "verification_failed",
+        ReceiptStatus::IssuanceFailed => "issuance_failed",
+        ReceiptStatus::Reconciled => "reconciled",
+    }
+}
+
+fn parse_receipt_status(value: String) -> Result<ReceiptStatus, StorageError> {
+    match value.as_str() {
+        "not_required" => Ok(ReceiptStatus::NotRequired),
+        "pending" => Ok(ReceiptStatus::Pending),
+        "issued" => Ok(ReceiptStatus::Issued),
+        "verification_failed" => Ok(ReceiptStatus::VerificationFailed),
+        "issuance_failed" => Ok(ReceiptStatus::IssuanceFailed),
+        "reconciled" => Ok(ReceiptStatus::Reconciled),
+        _ => Err(StorageError::InvalidReceiptRecord {
+            field: "receipt_status",
+            value,
+        }),
+    }
+}
+
+fn receipt_handling_label(handling: &ReceiptHandling) -> &'static str {
+    match handling {
+        ReceiptHandling::Synchronous => "synchronous",
+        ReceiptHandling::Asynchronous => "asynchronous",
+    }
+}
+
+fn parse_receipt_handling(value: String) -> Result<ReceiptHandling, StorageError> {
+    match value.as_str() {
+        "synchronous" => Ok(ReceiptHandling::Synchronous),
+        "asynchronous" => Ok(ReceiptHandling::Asynchronous),
+        _ => Err(StorageError::InvalidReceiptRecord {
+            field: "handling_mode",
+            value,
+        }),
+    }
+}
+
+fn receipt_failure_policy_label(policy: &ReceiptFailurePolicy) -> &'static str {
+    match policy {
+        ReceiptFailurePolicy::FailClosed => "fail_closed",
+        ReceiptFailurePolicy::CommitThenReconcile => "commit_then_reconcile",
+        ReceiptFailurePolicy::NotRequired => "not_required",
+    }
+}
+
+fn parse_receipt_failure_policy(value: String) -> Result<ReceiptFailurePolicy, StorageError> {
+    match value.as_str() {
+        "fail_closed" => Ok(ReceiptFailurePolicy::FailClosed),
+        "commit_then_reconcile" => Ok(ReceiptFailurePolicy::CommitThenReconcile),
+        "not_required" => Ok(ReceiptFailurePolicy::NotRequired),
+        _ => Err(StorageError::InvalidReceiptRecord {
+            field: "failure_policy",
+            value,
+        }),
     }
 }
 
@@ -743,13 +947,15 @@ fn market_condition(
 fn synthetic_anchor_case() -> ApplicationDetail {
     let income_evidence = EvidenceRef {
         id: "ev_income_base".into(),
-        sha256: "44f5d9c0e260b8a4c16bdbaed8ef8622".into(),
+        sha256: "f5fa7d307d00493801f1c400d9dc894a3814d828f78349930ed10ca6c853d921".into(),
         source_kind: "paystub".into(),
+        version: 1,
     };
     let appraisal_evidence = EvidenceRef {
         id: "ev_appraisal_value".into(),
-        sha256: "37edc6158e552fb8c77795f9e7370e9c".into(),
+        sha256: "fe5b539e1117cf16f51841db3c59af2efbeca2b25e5a34b41056a2bbd2295391".into(),
         source_kind: "appraisal".into(),
+        version: 1,
     };
 
     ApplicationDetail {
@@ -1071,6 +1277,13 @@ mod tests {
         assert!(!case.conditions.is_empty());
         assert!(!case.deadlines.is_empty());
         assert_eq!(case.decision.decision_version, 19);
+        assert!(
+            case.decision
+                .actual_reasons
+                .iter()
+                .flat_map(|factor| &factor.evidence)
+                .all(|reference| reference.validate().is_ok())
+        );
     }
 
     #[test]

@@ -18,7 +18,8 @@ SELECT
     (SELECT count(*) FROM apta_agent.agent_runs) AS agent_runs,
     (SELECT count(*) FROM apta_agent.tool_calls) AS tool_calls,
     (SELECT count(*) FROM apta_agent.agent_handoffs) AS handoffs,
-    (SELECT count(*) FROM apta_evidence.execution_records) AS execution_records;
+    (SELECT count(*) FROM apta_evidence.execution_records) AS execution_records,
+    (SELECT count(*) FROM apta_evidence.receipt_records) AS receipt_records;
 
 SELECT loan_number,
        borrower_name,
@@ -52,3 +53,9 @@ LEFT JOIN apta_evidence.evidence_manifests m
   ON m.application_id = d.application_id
  AND m.manifest_sha256 = d.evidence_manifest_sha256
 WHERE m.manifest_id IS NULL;
+
+SELECT receipt_request_id
+FROM apta_evidence.receipt_records
+WHERE request_envelope ->> 'request_id' <> receipt_request_id
+   OR request_envelope ->> 'evidence_commitment' <> evidence_commitment_sha256
+   OR request_envelope ->> 'idempotency_key' <> idempotency_key;

@@ -168,6 +168,30 @@ WHERE application_id = 'app_demo_001'
 ORDER BY sequence_number;
 ```
 
+Provider-independent receipt lifecycle records created by live workflow replay
+requests:
+
+```sql
+SELECT
+    receipt_request_id,
+    application_id,
+    action,
+    provider_code,
+    handling_mode,
+    failure_policy,
+    receipt_status,
+    receipt_id,
+    verification_result ->> 'verified' AS verified,
+    created_at,
+    updated_at
+FROM apta_evidence.receipt_records
+ORDER BY created_at DESC;
+```
+
+On `main`, `provider_code = 'mock-local'` is deterministic test infrastructure.
+Its `mock_sha256_not_a_signature` value is not a production signature or an
+externally finalized Weilliptic receipt.
+
 Document extraction provenance:
 
 ```sql

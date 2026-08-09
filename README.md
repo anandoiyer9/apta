@@ -13,6 +13,7 @@ The banker-facing demo follows **retail conventional purchase** cases across con
 - Concurrent Tokio specialist execution with strict task/outcome schemas and graceful degradation.
 - Deterministic material-change propagation, stale-finding invalidation, decision-version pinning, and replay.
 - Human approval commands with optimistic concurrency, role authority, required rationale, and separation of duties.
+- Provider-independent principal, authority, evidence-commitment, receipt, verification, and lifecycle contracts with a deterministic `mock-local` provider. The mock algorithm is explicitly non-cryptographic.
 - PostgreSQL JSONB snapshots, append-only safe audit events, and automatic migrations; an in-memory seeded mode runs without infrastructure.
 - Axum REST endpoints and a server-sent-event stream for redacted case activity.
 - A responsive mortgage operations workbench with pipeline, loan workspace, workflow map, evidence graph, approval center, compliance/delivery console, and under-the-hood event wire.
@@ -102,6 +103,13 @@ For the two-browser presentation, use the exact commands and narration in the [d
 | `POST` | `/api/applications/{id}/run` | Concurrent deterministic constellation replay |
 | `POST` | `/api/applications/{id}/approvals` | Versioned human approval command |
 | `GET` | `/api/events` | Redacted SSE event stream |
+
+The workflow-run response includes the persisted receipt lifecycle for
+`mortgage.workflow.replay_requested.v1`. On `main`, the provider is `mock-local`
+and the algorithm is labeled `mock_sha256_not_a_signature`; it demonstrates
+canonical binding, idempotency, verification, failure status, and provider
+substitution without claiming external finality or legal non-repudiation. See
+[ADR 0002](docs/decisions/0002-receipt-issuance-policy.md).
 
 ## Repository map
 

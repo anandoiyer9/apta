@@ -1,6 +1,10 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod trust;
+
+pub use trust::*;
+
 /// Opaque business identifier. Raw applicant PII must never be embedded in it.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub struct ApplicationId(pub String);
@@ -186,13 +190,6 @@ pub enum ApprovalAction {
     Approve,
     Return,
     Escalate,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct EvidenceRef {
-    pub id: String,
-    pub sha256: String,
-    pub source_kind: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -589,6 +586,7 @@ pub struct WorkflowRunResult {
     pub emitted_events: u32,
     pub degraded_agents: Vec<AgentKind>,
     pub run_id: String,
+    pub receipt: ReceiptRecord,
 }
 
 #[cfg(test)]

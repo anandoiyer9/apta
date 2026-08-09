@@ -185,9 +185,9 @@ impl From<OrchestratorError> for ApiError {
             OrchestratorError::UnauthorizedRole | OrchestratorError::SeparationOfDuties => {
                 (StatusCode::FORBIDDEN, "approval_forbidden")
             }
-            OrchestratorError::Storage(_) | OrchestratorError::Agent(_) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
-            }
+            OrchestratorError::Storage(_)
+            | OrchestratorError::Agent(_)
+            | OrchestratorError::Trust(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
         };
         Self {
             status,
@@ -237,7 +237,7 @@ mod tests {
     use apta_orchestrator::LoanEngine;
     use apta_storage::MemoryCaseRepository;
     use axum::{
-        body::Body,
+        body::{Body, to_bytes},
         http::{Request, StatusCode},
     };
     use tower::ServiceExt;
@@ -272,5 +272,30 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn workflow_run_returns_a_verified_mock_receipt() {
+        let engine = Arc::new(LoanEngine::new(Arc::new(MemoryCaseRepository::seeded())));
+        let response = super::app(engine, "test-memory")
+            .oneshot(
+                Request::post("/api/applications/app_demo_001/run")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("response body");
+        let body: serde_json::Value = serde_json::from_slice(&body).expect("JSON response");
+        assert_eq!(body["receipt"]["status"], "issued");
+        assert_eq!(body["receipt"]["provider"], "mock-local");
+        assert_eq!(body["receipt"]["verification"]["verified"], true);
+        assert_eq!(
+            body["receipt"]["receipt"]["signature"]["algorithm"],
+            "mock_sha256_not_a_signature"
+        );
     }
 }
