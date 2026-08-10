@@ -3,9 +3,11 @@ use thiserror::Error;
 
 mod submission;
 mod trust;
+mod underwriting;
 
 pub use submission::*;
 pub use trust::*;
+pub use underwriting::*;
 
 /// Opaque business identifier. Raw applicant PII must never be embedded in it.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]

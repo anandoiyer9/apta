@@ -1,6 +1,9 @@
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
-use apta_domain::{ApprovalCommand, SubmitApplicationCommand};
+use apta_domain::{
+    ApprovalCommand, HumanDeterminationCommand, RunUnderwritingCommand, SubmitApplicationCommand,
+    UnderwritingOutcome,
+};
 use apta_orchestrator::{LoanEngine, OrchestratorError};
 use apta_storage::{DynMortgageRepository, MemoryCaseRepository, PostgresCaseRepository};
 use async_stream::stream;
@@ -56,6 +59,22 @@ pub fn app(engine: Arc<LoanEngine>, persistence_mode: &'static str) -> Router {
         .route(
             "/api/applications/{id}/submission/receipt/reconcile",
             post(reconcile_submission_receipt),
+        )
+        .route(
+            "/api/applications/{id}/underwriting",
+            get(underwriting_workspace),
+        )
+        .route(
+            "/api/applications/{id}/underwriting/evaluate",
+            post(run_underwriting),
+        )
+        .route(
+            "/api/applications/{id}/underwriting/determine",
+            post(determine_underwriting),
+        )
+        .route(
+            "/api/applications/{id}/underwriting/receipt/reconcile",
+            post(reconcile_underwriting_receipt),
         )
         .route("/api/applications/{id}/run", post(run_workflow))
         .route("/api/applications/{id}/approvals", post(decide_approval))
@@ -200,6 +219,109 @@ async fn reconcile_submission_receipt(
     )?))
 }
 
+async fn underwriting_workspace(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?;
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .underwriting_workspace(&id, principal_id)
+            .await?,
+    )?))
+}
+
+async fn run_underwriting(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?.to_string();
+    let idempotency_key = required_header(&headers, "idempotency-key")?.to_string();
+    let correlation_id = required_header(&headers, "x-correlation-id")?.to_string();
+    let expected_version = expected_version(&headers)?;
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .run_underwriting(RunUnderwritingCommand {
+                application_id: id,
+                principal_id,
+                expected_version,
+                idempotency_key,
+                correlation_id,
+                evaluated_at: chrono::Utc::now(),
+            })
+            .await?,
+    )?))
+}
+
+#[derive(Deserialize)]
+struct HumanDeterminationBody {
+    outcome: UnderwritingOutcome,
+    rationale: String,
+    #[serde(default)]
+    adverse_action_reason_codes: Vec<String>,
+    override_reason_code: Option<String>,
+    override_rationale: Option<String>,
+}
+
+async fn determine_underwriting(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<HumanDeterminationBody>,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?.to_string();
+    let idempotency_key = required_header(&headers, "idempotency-key")?.to_string();
+    let correlation_id = required_header(&headers, "x-correlation-id")?.to_string();
+    let expected_version = expected_version(&headers)?;
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .determine_underwriting(HumanDeterminationCommand {
+                application_id: id,
+                principal_id,
+                expected_version,
+                idempotency_key,
+                correlation_id,
+                outcome: body.outcome,
+                rationale: body.rationale,
+                adverse_action_reason_codes: body.adverse_action_reason_codes,
+                override_reason_code: body.override_reason_code,
+                override_rationale: body.override_rationale,
+                determined_at: chrono::Utc::now(),
+            })
+            .await?,
+    )?))
+}
+
+async fn reconcile_underwriting_receipt(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?;
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .reconcile_underwriting_receipt(&id, principal_id)
+            .await?,
+    )?))
+}
+
+fn expected_version(headers: &HeaderMap) -> Result<u64, ApiError> {
+    required_header(headers, "x-apta-expected-version")?
+        .parse::<u64>()
+        .map_err(|_| {
+            ApiError::bad_request(
+                "invalid_expected_version",
+                "X-Apta-Expected-Version must be an unsigned integer",
+            )
+        })
+}
+
 fn required_header<'a>(headers: &'a HeaderMap, name: &'static str) -> Result<&'a str, ApiError> {
     headers
         .get(name)
@@ -270,27 +392,44 @@ impl From<OrchestratorError> for ApiError {
         let (status, code) = match &error {
             OrchestratorError::Storage(apta_storage::StorageError::NotFound(_))
             | OrchestratorError::Storage(apta_storage::StorageError::SubmissionNotFound(_))
+            | OrchestratorError::Storage(apta_storage::StorageError::UnderwritingNotFound(_))
             | OrchestratorError::ApprovalNotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             OrchestratorError::VersionConflict { .. }
             | OrchestratorError::ApprovalAlreadyDecided(_)
             | OrchestratorError::Storage(
                 apta_storage::StorageError::SubmissionVersionConflict { .. }
                 | apta_storage::StorageError::SubmissionIdempotencyConflict
-                | apta_storage::StorageError::SubmissionStateConflict(_),
+                | apta_storage::StorageError::SubmissionStateConflict(_)
+                | apta_storage::StorageError::UnderwritingVersionConflict { .. }
+                | apta_storage::StorageError::UnderwritingIdempotencyConflict
+                | apta_storage::StorageError::UnderwritingStateConflict(_),
             ) => (StatusCode::CONFLICT, "version_conflict"),
             OrchestratorError::UnauthorizedRole
             | OrchestratorError::SeparationOfDuties
             | OrchestratorError::ReceiptReconciliationForbidden
             | OrchestratorError::Storage(apta_storage::StorageError::SubmissionUnauthorized(_))
+            | OrchestratorError::Storage(apta_storage::StorageError::UnderwritingUnauthorized(_))
             | OrchestratorError::SubmissionValidation(
                 apta_domain::SubmissionValidationError::UnauthorizedPrincipal,
-            ) => (StatusCode::FORBIDDEN, "approval_forbidden"),
+            )
+            | OrchestratorError::UnderwritingValidation(
+                apta_domain::UnderwritingValidationError::UnauthorizedEvaluation
+                | apta_domain::UnderwritingValidationError::UnauthorizedHumanDetermination
+                | apta_domain::UnderwritingValidationError::ElevatedAuthorityRequired,
+            ) => (StatusCode::FORBIDDEN, "authority_forbidden"),
             OrchestratorError::SubmissionValidation(_) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "submission_invalid")
             }
             OrchestratorError::ReceiptNotReconciliable(_) => {
                 (StatusCode::CONFLICT, "receipt_not_reconciliable")
             }
+            OrchestratorError::UnderwritingValidation(_) => {
+                (StatusCode::UNPROCESSABLE_ENTITY, "underwriting_invalid")
+            }
+            OrchestratorError::ReceiptRequiredUnavailable(_) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "receipt_required_unavailable",
+            ),
             OrchestratorError::Storage(_)
             | OrchestratorError::Agent(_)
             | OrchestratorError::Trust(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
@@ -379,6 +518,29 @@ mod tests {
                 "{{\"consent_attestation\":{attestation}}}"
             )))
             .expect("submission request")
+    }
+
+    fn underwriting_request(principal_id: &str, key: &str, version: u64) -> Request<Body> {
+        Request::post("/api/applications/app_submit_001/underwriting/evaluate")
+            .header("x-apta-principal-id", principal_id)
+            .header("idempotency-key", key)
+            .header("x-correlation-id", format!("correlation:{key}"))
+            .header("x-apta-expected-version", version.to_string())
+            .body(Body::empty())
+            .expect("underwriting request")
+    }
+
+    fn determination_request(principal_id: &str, key: &str, version: u64) -> Request<Body> {
+        Request::post("/api/applications/app_submit_001/underwriting/determine")
+            .header("content-type", "application/json")
+            .header("x-apta-principal-id", principal_id)
+            .header("idempotency-key", key)
+            .header("x-correlation-id", format!("correlation:{key}"))
+            .header("x-apta-expected-version", version.to_string())
+            .body(Body::from(
+                r#"{"outcome":"approve_with_conditions","rationale":"Reviewed verified evidence, current policy findings, and the agent recommendation.","adverse_action_reason_codes":[]}"#,
+            ))
+            .expect("determination request")
     }
 
     #[tokio::test]
@@ -525,5 +687,66 @@ mod tests {
         .expect("JSON response");
         assert_eq!(duplicate["submission_id"], first["submission_id"]);
         assert_eq!(duplicate["idempotent_replay"], true);
+    }
+
+    #[tokio::test]
+    async fn live_underwriting_api_enforces_agent_and_human_authority_layers() {
+        let app = test_app();
+        let evaluation = app
+            .clone()
+            .oneshot(underwriting_request("maya_chen", "api-uw-1", 2))
+            .await
+            .expect("evaluation response");
+        assert_eq!(evaluation.status(), StatusCode::OK);
+        let evaluation: serde_json::Value = serde_json::from_slice(
+            &to_bytes(evaluation.into_body(), usize::MAX)
+                .await
+                .expect("evaluation body"),
+        )
+        .expect("evaluation JSON");
+        assert_eq!(
+            evaluation["agent_recommendation"]["recommended_outcome"],
+            "approve_with_conditions"
+        );
+        assert_eq!(
+            evaluation["agent_recommendation"]["human_review_required"],
+            true
+        );
+        assert_eq!(evaluation["receipt"]["status"], "issued");
+
+        let forbidden = app
+            .clone()
+            .oneshot(determination_request("decision_agent", "api-det-agent", 3))
+            .await
+            .expect("forbidden response");
+        assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+
+        let decision = app
+            .clone()
+            .oneshot(determination_request("robert_ellis", "api-det-1", 3))
+            .await
+            .expect("decision response");
+        assert_eq!(decision.status(), StatusCode::OK);
+        let decision: serde_json::Value = serde_json::from_slice(
+            &to_bytes(decision.into_body(), usize::MAX)
+                .await
+                .expect("decision body"),
+        )
+        .expect("decision JSON");
+        assert_eq!(decision["outcome"], "approve_with_conditions");
+        assert_eq!(decision["authority"]["principal"]["id"], "robert_ellis");
+        assert_eq!(decision["receipt"]["failure_policy"], "fail_closed");
+        assert_eq!(decision["receipt"]["verification"]["verified"], true);
+
+        let workspace = app
+            .oneshot(
+                Request::get("/api/applications/app_submit_001/underwriting")
+                    .header("x-apta-principal-id", "robert_ellis")
+                    .body(Body::empty())
+                    .expect("workspace request"),
+            )
+            .await
+            .expect("workspace response");
+        assert_eq!(workspace.status(), StatusCode::OK);
     }
 }

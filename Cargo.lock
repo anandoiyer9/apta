@@ -79,6 +79,7 @@ dependencies = [
  "apta-domain",
  "async-trait",
  "chrono",
+ "serde",
  "serde_json",
  "sha2",
  "sqlx",

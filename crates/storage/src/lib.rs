@@ -18,8 +18,10 @@ use thiserror::Error;
 use tokio::sync::RwLock;
 
 mod submission;
+mod underwriting;
 
 pub use submission::{SubmissionRepository, synthetic_submission_draft};
+pub use underwriting::{UnderwritingRepository, synthetic_underwriting_source};
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -47,6 +49,18 @@ pub enum StorageError {
     SubmissionStateConflict(String),
     #[error("submission persistence integrity error: {0}")]
     SubmissionIntegrity(String),
+    #[error("underwriting application or result {0} was not found")]
+    UnderwritingNotFound(String),
+    #[error("principal is not authorized for underwriting application {0}")]
+    UnderwritingUnauthorized(String),
+    #[error("underwriting version conflict: expected {expected}, current {current}")]
+    UnderwritingVersionConflict { expected: u64, current: u64 },
+    #[error("idempotency key conflicts with a different underwriting command")]
+    UnderwritingIdempotencyConflict,
+    #[error("application cannot enter the requested underwriting transition from state {0}")]
+    UnderwritingStateConflict(String),
+    #[error("underwriting persistence integrity error: {0}")]
+    UnderwritingIntegrity(String),
 }
 
 #[async_trait]
@@ -66,9 +80,15 @@ pub trait CaseRepository: Send + Sync {
 
 pub type DynCaseRepository = Arc<dyn CaseRepository>;
 
-pub trait MortgageRepository: CaseRepository + SubmissionRepository {}
+pub trait MortgageRepository:
+    CaseRepository + SubmissionRepository + UnderwritingRepository
+{
+}
 
-impl<T> MortgageRepository for T where T: CaseRepository + SubmissionRepository {}
+impl<T> MortgageRepository for T where
+    T: CaseRepository + SubmissionRepository + UnderwritingRepository
+{
+}
 
 pub type DynMortgageRepository = Arc<dyn MortgageRepository>;
 
@@ -76,6 +96,7 @@ pub struct MemoryCaseRepository {
     cases: RwLock<BTreeMap<String, ApplicationDetail>>,
     receipts: RwLock<BTreeMap<String, ReceiptRecord>>,
     submission_state: RwLock<submission::MemorySubmissionState>,
+    pub(crate) underwriting_state: RwLock<underwriting::MemoryUnderwritingState>,
 }
 
 impl MemoryCaseRepository {
@@ -88,6 +109,7 @@ impl MemoryCaseRepository {
             cases: RwLock::new(cases),
             receipts: RwLock::new(BTreeMap::new()),
             submission_state: RwLock::new(submission::MemorySubmissionState::seeded()),
+            underwriting_state: RwLock::new(underwriting::MemoryUnderwritingState::seeded()),
         }
     }
 
@@ -97,6 +119,13 @@ impl MemoryCaseRepository {
         let mut repository = Self::seeded();
         repository.submission_state =
             RwLock::new(submission::MemorySubmissionState::from_draft(draft));
+        repository
+    }
+
+    pub fn with_underwriting_source(source: apta_domain::UnderwritingSourceData) -> Self {
+        let mut repository = Self::seeded();
+        repository.underwriting_state =
+            RwLock::new(underwriting::MemoryUnderwritingState::from_source(source));
         repository
     }
 }
@@ -144,6 +173,10 @@ impl CaseRepository for MemoryCaseRepository {
         receipts.insert(request_id, record);
         drop(receipts);
         self.submission_state
+            .write()
+            .await
+            .update_receipt(&submission_receipt);
+        self.underwriting_state
             .write()
             .await
             .update_receipt(&submission_receipt);
@@ -381,7 +414,7 @@ impl CaseRepository for PostgresCaseRepository {
     }
 }
 
-fn receipt_status_label(status: &ReceiptStatus) -> &'static str {
+pub(crate) fn receipt_status_label(status: &ReceiptStatus) -> &'static str {
     match status {
         ReceiptStatus::NotRequired => "not_required",
         ReceiptStatus::Pending => "pending",
@@ -407,7 +440,7 @@ fn parse_receipt_status(value: String) -> Result<ReceiptStatus, StorageError> {
     }
 }
 
-fn receipt_handling_label(handling: &ReceiptHandling) -> &'static str {
+pub(crate) fn receipt_handling_label(handling: &ReceiptHandling) -> &'static str {
     match handling {
         ReceiptHandling::Synchronous => "synchronous",
         ReceiptHandling::Asynchronous => "asynchronous",
@@ -425,7 +458,7 @@ fn parse_receipt_handling(value: String) -> Result<ReceiptHandling, StorageError
     }
 }
 
-fn receipt_failure_policy_label(policy: &ReceiptFailurePolicy) -> &'static str {
+pub(crate) fn receipt_failure_policy_label(policy: &ReceiptFailurePolicy) -> &'static str {
     match policy {
         ReceiptFailurePolicy::FailClosed => "fail_closed",
         ReceiptFailurePolicy::CommitThenReconcile => "commit_then_reconcile",

@@ -19,6 +19,7 @@ use tokio::{sync::broadcast, task::JoinSet, time::Duration};
 
 mod receipts;
 mod submission;
+mod underwriting;
 
 pub use receipts::{
     DynReceiptProvider, MockReceiptProvider, ReceiptProvider, ReceiptProviderError,
@@ -164,6 +165,10 @@ pub enum OrchestratorError {
     Trust(#[from] TrustError),
     #[error("application submission validation failed: {0}")]
     SubmissionValidation(#[from] SubmissionValidationError),
+    #[error("underwriting validation failed: {0}")]
+    UnderwritingValidation(#[from] apta_domain::UnderwritingValidationError),
+    #[error("a verified receipt is required before the human lending decision can commit: {0}")]
+    ReceiptRequiredUnavailable(String),
     #[error("principal is not authorized to reconcile this receipt")]
     ReceiptReconciliationForbidden,
     #[error("receipt in state {0:?} does not require reconciliation")]
