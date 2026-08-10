@@ -8,6 +8,7 @@ const deploymentMode: "baseline" | "weilliptic" = "baseline";
 type View =
   | "pipeline"
   | "submission"
+  | "underwriting"
   | "workspace"
   | "workflow"
   | "evidence"
@@ -18,6 +19,7 @@ type View =
 const navItems: { id: View; label: string; short: string; count?: number }[] = [
   { id: "pipeline", label: "Loan pipeline", short: "PL", count: 6 },
   { id: "submission", label: "Application intake", short: "IN", count: 1 },
+  { id: "underwriting", label: "Decision workspace", short: "UW", count: 1 },
   { id: "workspace", label: "Loan workspace", short: "LW" },
   { id: "workflow", label: "Workflow map", short: "WF" },
   { id: "evidence", label: "Evidence graph", short: "EV" },
@@ -29,6 +31,7 @@ const navItems: { id: View; label: string; short: string; count?: number }[] = [
 const viewCopy: Record<View, { eyebrow: string; title: string; description: string }> = {
   pipeline: { eyebrow: "Mortgage operations", title: "Loan pipeline", description: "Queues, deadlines, lock risk, conditions, and accountable owners across the active portfolio." },
   submission: { eyebrow: "Borrower intake", title: "Application submission", description: "Validate the complete application, bind consent and permissible purpose, and commit an immutable submission record." },
+  underwriting: { eyebrow: "Controlled underwriting", title: "Decision workspace", description: "Watch bounded specialists verify facts, calculate eligibility, apply policy, simulate AUS, recommend, and stop at human authority." },
   workspace: { eyebrow: "Decision workbench", title: "Loan workspace", description: "Application, evidence, calculations, collateral, pricing, and authority in one versioned case view." },
   workflow: { eyebrow: "Durable orchestration", title: "Workflow map", description: "Bounded specialists run concurrently; deterministic Rust code applies every material effect." },
   evidence: { eyebrow: "Evidence lineage", title: "Evidence graph", description: "Trace each material fact from source location through transformations to its decision use." },
@@ -122,6 +125,50 @@ type SubmissionWorkspace = {
     updated_at: string;
   };
   latest_submission: SubmissionStatus | null;
+};
+
+type UnderwritingOutcome = "approve" | "approve_with_conditions" | "suspend" | "deny";
+
+type UnderwritingAnalysis = {
+  decision_id: string;
+  aggregate_version: number;
+  input_commitment: string;
+  evidence_manifest_id: string;
+  evidence_commitment: string;
+  facts: { verified_fact_id: string; fact_code: string; category: string; status: string; observed_value_masked: string; normalized_value_integer: number | null; unit: string; verified_by: string; commitment: string }[];
+  calculations: { calculation_id: string; calculation_code: string; result_integer: number; result_unit: string; calculation_version: string; commitment: string }[];
+  policy_findings: { policy_evaluation_id: string; rule_id: string; finding_code: string; result: "pass" | "fail" | "manual_review"; explanation: string; observed_value: string; threshold_value: string; commitment: string }[];
+  model_evaluation: { model_evaluation_id: string; model_manifest_version: string; recommendation: string; findings: string[]; stale: boolean; commitment: string };
+  agent_recommendation: { recommendation_id: string; agent_run_id: string; agent_code: string; agent_definition_version: string; tool_manifest_version: string; policy_bundle_version: string; model_manifest_version: string; recommended_outcome: UnderwritingOutcome; concise_rationale: string; proposed_conditions: { condition_code: string; title: string; description: string; timing: string }[]; human_review_required: boolean; commitment: string };
+  receipt: SubmissionReceipt;
+};
+
+type HumanDetermination = {
+  determination_id: string;
+  decision_id: string;
+  decision_version: number;
+  aggregate_version: number;
+  outcome: UnderwritingOutcome;
+  rationale: string;
+  adverse_action_reasons: { reason_code: string; customer_text: string; factor_category: string }[];
+  conditions: { condition_code: string; title: string; timing: string }[];
+  authority: { principal: { id: string; principal_type: string }; permissions: string[]; authority_version: string; assurance_level: string };
+  override_applied: boolean;
+  override_reason_code: string | null;
+  determination_commitment: string;
+  receipt: SubmissionReceipt;
+};
+
+type UnderwritingWorkspace = {
+  actor: { principal: { id: string; principal_type: string }; display_name: string; roles: string[]; assurance_level: string; can_run_evaluation: boolean; can_determine: boolean; can_override: boolean };
+  application_id: string;
+  loan_number: string;
+  borrower_display_name: string;
+  property_address: string;
+  workflow_stage: string;
+  aggregate_version: number;
+  latest_analysis: UnderwritingAnalysis | null;
+  latest_determination: HumanDetermination | null;
 };
 
 export default function Home() {
@@ -264,7 +311,7 @@ export default function Home() {
             <span className={`deployment-badge deployment-${deploymentMode}`}>{deploymentMode === "weilliptic" ? "Weilliptic proof layer" : "Current architecture"}</span>
             <span className={`connection connection-${apiStatus}`}><i />{apiStatus === "connected" ? "Rust API connected" : apiStatus === "checking" ? "Checking API" : "Offline replay mode"}</span>
             <button className="icon-button" aria-label="Notifications">3</button>
-            {view !== "submission" && <button className="primary-button" onClick={runReplay} disabled={running}>{running ? "Running controls…" : "Run mortgage workflow"}</button>}
+            {view !== "submission" && view !== "underwriting" && <button className="primary-button" onClick={runReplay} disabled={running}>{running ? "Running controls…" : "Run mortgage workflow"}</button>}
           </div>
         </header>
 
@@ -276,6 +323,7 @@ export default function Home() {
         <div className="content-area">
           {view === "pipeline" && <Pipeline selectedLoan={selectedLoan} onSelect={(id) => { openLoan(id); setView("workspace"); }} />}
           {view === "submission" && <ApplicationSubmission apiStatus={apiStatus} onToast={setToast} />}
+          {view === "underwriting" && <UnderwritingDecision onToast={setToast} onOpenSubmission={() => setView("submission")} />}
           {view === "workspace" && <Workspace loan={selected} onEvidence={(id) => { setSelectedEvidence(id); setView("evidence"); }} onApproval={() => setView("approvals")} events={events} approvalStatus={approvalStatus} />}
           {view === "workflow" && <Workflow loan={selected} running={running} completed={completedAgents} events={events} activeCount={activeCount} />}
           {view === "evidence" && <EvidenceView loan={selected} selected={selectedEv} onSelect={setSelectedEvidence} />}
@@ -465,6 +513,165 @@ function formatDate(value: string) {
 
 function formatDateTime(value: string) {
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone: "America/Los_Angeles" }).format(new Date(value));
+}
+
+function UnderwritingDecision({ onToast, onOpenSubmission }: { onToast: (message: string) => void; onOpenSubmission: () => void }) {
+  const [persona, setPersona] = useState<"operator" | "underwriter" | "agent">("underwriter");
+  const [workspace, setWorkspace] = useState<UnderwritingWorkspace | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const [outcome, setOutcome] = useState<UnderwritingOutcome>("approve_with_conditions");
+  const [rationale, setRationale] = useState("Reviewed verified facts, deterministic calculations, current policy findings, AUS simulation, and the agent recommendation.");
+  const [denialReason, setDenialReason] = useState("EXCESSIVE_OBLIGATIONS");
+  const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? "http://127.0.0.1:8080";
+  const principal = persona === "operator" ? "maya_chen" : persona === "underwriter" ? "robert_ellis" : "decision_agent";
+
+  const load = async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch(`${base}/api/applications/app_submit_001/underwriting`, {
+        headers: { "X-Apta-Principal-Id": principal }, signal,
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body?.error?.message ?? "Unable to load underwriting workspace.");
+      const next = body as UnderwritingWorkspace;
+      setWorkspace(next);
+      if (next.latest_analysis && !next.latest_determination) setOutcome(next.latest_analysis.agent_recommendation.recommended_outcome);
+    } catch (reason) {
+      if (reason instanceof DOMException && reason.name === "AbortError") return;
+      setWorkspace(null);
+      setError(reason instanceof Error ? reason.message : "Unable to load underwriting workspace.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base, principal]);
+
+  const runEvaluation = async () => {
+    if (!workspace || working) return;
+    setWorking(true);
+    setError("");
+    try {
+      const key = `underwriting-${workspace.application_id}-v${workspace.aggregate_version}`;
+      const response = await fetch(`${base}/api/applications/${workspace.application_id}/underwriting/evaluate`, {
+        method: "POST",
+        headers: {
+          "X-Apta-Principal-Id": principal,
+          "X-Apta-Expected-Version": String(workspace.aggregate_version),
+          "Idempotency-Key": key,
+          "X-Correlation-Id": `decision-workspace:${key}`,
+        },
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body?.error?.message ?? "Underwriting evaluation failed.");
+      const analysis = body as UnderwritingAnalysis;
+      setWorkspace((current) => current ? { ...current, workflow_stage: "decision_review", aggregate_version: analysis.aggregate_version, latest_analysis: analysis } : current);
+      setOutcome(analysis.agent_recommendation.recommended_outcome);
+      onToast("Six bounded agent tasks completed · recommendation stopped at human authority");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Underwriting evaluation failed.");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const determine = async () => {
+    if (!workspace?.latest_analysis || working) return;
+    const recommendation = workspace.latest_analysis.agent_recommendation.recommended_outcome;
+    const override = outcome !== recommendation;
+    setWorking(true);
+    setError("");
+    try {
+      const key = `human-determination-${workspace.application_id}-v${workspace.aggregate_version}-${outcome}`;
+      const response = await fetch(`${base}/api/applications/${workspace.application_id}/underwriting/determine`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Apta-Principal-Id": principal,
+          "X-Apta-Expected-Version": String(workspace.aggregate_version),
+          "Idempotency-Key": key,
+          "X-Correlation-Id": `decision-workspace:${key}`,
+        },
+        body: JSON.stringify({
+          outcome,
+          rationale,
+          adverse_action_reason_codes: outcome === "deny" ? [denialReason] : [],
+          override_reason_code: override ? "UNDERWRITER_EVIDENCE_JUDGMENT" : null,
+          override_rationale: override ? "Authorized underwriter reached a different determination after reviewing the committed evidence package." : null,
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body?.error?.message ?? "Human determination failed.");
+      const decision = body as HumanDetermination;
+      setWorkspace((current) => current ? { ...current, workflow_stage: outcome === "deny" ? "denied" : outcome === "suspend" ? "suspended" : outcome === "approve" ? "approved" : "conditionally_approved", aggregate_version: decision.aggregate_version, latest_determination: decision } : current);
+      onToast("Human lending determination committed · fail-closed receipt verified");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Human determination failed.");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  if (loading) return <section className="panel submission-loading"><span className="submission-spinner" /><strong>Loading controlled decision package</strong><small>Resolving authority, immutable inputs, and the latest recommendation</small></section>;
+  if (!workspace) return <section className="panel submission-unavailable"><span className="shield">UW</span><h2>Submitted application required</h2><p>{error || "The underwriting workspace is available after the borrower commits the application."}</p><button className="primary-button" onClick={onOpenSubmission}>Open application intake</button></section>;
+
+  const analysis = workspace.latest_analysis;
+  const decision = workspace.latest_determination;
+  const receipt = decision?.receipt ?? analysis?.receipt ?? null;
+  const canEvaluate = workspace.actor.can_run_evaluation && ["submitted", "underwriting"].includes(workspace.workflow_stage) && !analysis;
+  const canDetermine = workspace.actor.can_determine && workspace.workflow_stage === "decision_review" && Boolean(analysis) && !decision;
+
+  return <div className="uw-layout">
+    <section className="uw-commandbar">
+      <div><span>Acting identity</span><div className="persona-switch"><button className={persona === "operator" ? "active" : ""} onClick={() => setPersona("operator")}>Maya · Loan officer</button><button className={persona === "underwriter" ? "active" : ""} onClick={() => setPersona("underwriter")}>Robert · Senior UW</button><button className={persona === "agent" ? "active" : ""} onClick={() => setPersona("agent")}>Decision agent</button></div></div>
+      <div className="identity-proof"><span>Server-resolved authority</span><strong>{workspace.actor.display_name} · {workspace.actor.roles.join(", ")}</strong><small>{workspace.actor.assurance_level} · determine {workspace.actor.can_determine ? "allowed" : "denied"} · override {workspace.actor.can_override ? "allowed" : "denied"}</small></div>
+      <button className="primary-button" disabled={!canEvaluate || working} onClick={runEvaluation}>{working ? "Executing…" : analysis ? "Evaluation complete" : "Run underwriting evaluation"}</button>
+    </section>
+
+    {error && <div className="submission-error"><span>!</span><div><strong>Controlled action rejected</strong><p>{error}</p></div></div>}
+
+    <section className="panel uw-case-header"><div><span>{workspace.loan_number} · aggregate v{workspace.aggregate_version}</span><h2>{workspace.borrower_display_name}</h2><p>{workspace.property_address}</p></div><div><small>Workflow state</small><Pill tone={decision ? "good" : analysis ? "warn" : "info"}>{workspace.workflow_stage.replaceAll("_", " ")}</Pill><strong>{analysis ? analysis.agent_recommendation.policy_bundle_version : "Awaiting evaluation"}</strong></div></section>
+
+    {!analysis ? <section className="panel uw-ready"><span>01</span><div><h2>Committed application is ready for specialist fan-out</h2><p>Credit, capacity, collateral, policy, and AUS-style tasks will execute against the same immutable application version. Their typed outputs feed a recommendation with no lending authority.</p></div><Pill tone="info">Aggregate v{workspace.aggregate_version}</Pill></section> : <>
+      <section className="panel uw-agent-lanes">
+        <SectionTitle title="Specialist execution" kicker="Stored agent runs · typed outputs · no hidden chain-of-thought" action={<Pill tone="good">6 / 6 complete</Pill>} />
+        <div className="uw-lane-grid">
+          <AgentLane number="01" name="Credit agent" status="Verified" detail={`Experian / Equifax / TransUnion reconciled · representative ${analysis.facts.find((fact) => fact.fact_code === "representative_credit_score")?.normalized_value_integer ?? "—"}`} digest={analysis.facts.find((fact) => fact.category === "credit")?.commitment ?? ""} />
+          <AgentLane number="02" name="Capacity agent" status="Calculated" detail={`DTI ${formatBasisPoints(analysis.calculations.find((calculation) => calculation.calculation_code === "dti")?.result_integer)} · deterministic integer rounding`} digest={analysis.calculations.find((calculation) => calculation.calculation_code === "dti")?.commitment ?? ""} />
+          <AgentLane number="03" name="Collateral agent" status="Verified" detail={`LTV ${formatBasisPoints(analysis.calculations.find((calculation) => calculation.calculation_code === "ltv")?.result_integer)} · appraisal review passed`} digest={analysis.calculations.find((calculation) => calculation.calculation_code === "ltv")?.commitment ?? ""} />
+          <AgentLane number="04" name="Policy engine" status="Evaluated" detail={`${analysis.policy_findings.filter((finding) => finding.result === "pass").length} pass · ${analysis.policy_findings.filter((finding) => finding.result === "manual_review").length} manual review · ${analysis.policy_findings.filter((finding) => finding.result === "fail").length} fail`} digest={analysis.policy_findings[0]?.commitment ?? ""} />
+          <AgentLane number="05" name="AUS simulation" status={analysis.model_evaluation.recommendation.replaceAll("_", " ")} detail={`${analysis.model_evaluation.model_manifest_version} · ${analysis.model_evaluation.stale ? "stale" : "current"}`} digest={analysis.model_evaluation.commitment} />
+          <AgentLane number="06" name="Decision agent" status="Recommendation only" detail={`${analysis.agent_recommendation.recommended_outcome.replaceAll("_", " ")} · human review required`} digest={analysis.agent_recommendation.commitment} />
+        </div>
+      </section>
+
+      <div className="uw-columns"><div className="uw-primary">
+        <section className="panel"><SectionTitle title="Deterministic calculations" kicker={`${analysis.input_commitment.slice(0, 24)}… · input commitment verified`} /><div className="uw-calc-grid">{analysis.calculations.map((item) => <div key={item.calculation_id}><small>{item.calculation_code.replaceAll("_", " ")}</small><strong>{item.result_unit === "basis_points" ? formatBasisPoints(item.result_integer) : `${item.result_integer} ${item.result_unit}`}</strong><span>{item.calculation_version}</span><code>{item.commitment.slice(0, 25)}…</code></div>)}</div></section>
+        <section className="panel"><SectionTitle title="Policy findings" kicker="Current version · observed values and thresholds retained" /><div className="uw-policy-list">{analysis.policy_findings.map((finding) => <div key={finding.policy_evaluation_id}><Pill tone={finding.result === "pass" ? "good" : finding.result === "fail" ? "bad" : "warn"}>{finding.result.replaceAll("_", " ")}</Pill><div><strong>{finding.finding_code}</strong><p>{finding.explanation}</p><small>{finding.observed_value} · policy {finding.threshold_value} · {finding.rule_id}</small></div><code>{finding.commitment.slice(0, 18)}…</code></div>)}</div></section>
+        <section className="panel uw-recommendation"><SectionTitle title="Agent recommendation" kicker={`${analysis.agent_recommendation.agent_definition_version} · ${analysis.agent_recommendation.agent_run_id}`} action={<Pill tone="warn">No decision authority</Pill>} /><div><span>Recommended outcome</span><h2>{analysis.agent_recommendation.recommended_outcome.replaceAll("_", " ")}</h2><p>{analysis.agent_recommendation.concise_rationale}</p>{analysis.agent_recommendation.proposed_conditions.map((condition) => <div className="uw-condition" key={condition.condition_code}><strong>{condition.title}</strong><small>{condition.condition_code} · {condition.timing.replaceAll("_", " ")}</small></div>)}</div><div className="authority-strip"><span className="shield">H</span><div><strong>Execution stopped at human authority</strong><p>The recommendation, policy bundle, model manifest, tools, evidence set, and agent workload identity are committed. An authenticated underwriter must determine the loan.</p></div><Pill tone="warn">Human required</Pill></div></section>
+      </div>
+      <aside className="uw-side">
+        <section className="panel uw-determination"><SectionTitle title="Human determination" kicker={decision ? `Decision v${decision.decision_version} · final` : "Pending authenticated authority"} />{decision ? <div className="uw-final"><span>Final outcome</span><h2>{decision.outcome.replaceAll("_", " ")}</h2><p>{decision.rationale}</p><Check label="Authorized principal" value={`${decision.authority.principal.id} · ${decision.authority.authority_version}`} /><Check label="Override applied" value={decision.override_applied ? "Yes · elevated authority" : "No · matches recommendation"} /><Check label="Conditions" value={`${decision.conditions.length} imposed`} /><code>{decision.determination_commitment}</code></div> : <div className="uw-form"><label>Outcome<select value={outcome} onChange={(event) => setOutcome(event.target.value as UnderwritingOutcome)}><option value="approve_with_conditions">Approve with conditions</option><option value="approve">Approve</option><option value="suspend">Suspend</option><option value="deny">Deny</option></select></label>{outcome === "deny" && <label>Stable adverse-action reason<select value={denialReason} onChange={(event) => setDenialReason(event.target.value)}><option value="EXCESSIVE_OBLIGATIONS">Excessive obligations</option><option value="CREDIT_HISTORY">Credit history</option><option value="INSUFFICIENT_INCOME">Insufficient income</option><option value="INADEQUATE_COLLATERAL">Inadequate collateral</option><option value="UNVERIFIABLE_INFORMATION">Unverifiable information</option></select></label>}<label>Underwriter rationale<textarea rows={5} value={rationale} onChange={(event) => setRationale(event.target.value)} /></label><div className="uw-authority-check"><span>{workspace.actor.can_determine ? "✓" : "×"}</span><p><strong>{workspace.actor.can_determine ? "Human authority resolved" : "Determination forbidden"}</strong>{workspace.actor.can_override ? "Senior override permission is active." : "This identity cannot issue or override a final determination."}</p></div><button className="primary-button" disabled={!canDetermine || working || rationale.trim().length < 12} onClick={determine}>{working ? "Issuing fail-closed receipt…" : "Commit human determination"}</button></div>}</section>
+        <section className={`panel submission-proof ${receipt?.verification?.verified ? "proof-good" : receipt?.status === "issuance_failed" ? "proof-bad" : ""}`}><SectionTitle title={decision ? "Decision receipt" : "Recommendation receipt"} kicker={receipt ? `${receipt.failure_policy.replaceAll("_", " ")} · ${receipt.provider}` : "Not issued"} />{receipt ? <><div className="proof-seal"><span>{receipt.verification?.verified ? "✓" : "!"}</span><div><small>{receipt.verification?.verified ? "Signature and commitments verified" : receipt.status}</small><strong>{receipt.receipt?.receipt_id ?? receipt.request.request_id}</strong><p>{decision ? "The final lending event was blocked until this receipt verified." : "The recommendation committed first and can be reconciled if the provider is unavailable."}</p></div></div><div className="evidence-line"><span>Evidence commitment</span><code>{receipt.receipt?.evidence_commitment ?? analysis.evidence_commitment}</code></div><div className="evidence-line"><span>Signature</span><code>{receipt.receipt ? `${receipt.receipt.signature.algorithm} · ${receipt.receipt.signature.key_id} · ${receipt.receipt.signature.value.slice(0, 24)}…` : "Pending"}</code></div></> : <div className="operator-wait"><strong>No material receipt yet</strong><p>Run the evaluation to create the first receipt-bound recommendation.</p></div>}</section>
+      </aside></div>
+    </>}
+  </div>;
+}
+
+function AgentLane({ number, name, status, detail, digest }: { number: string; name: string; status: string; detail: string; digest: string }) {
+  return <div><span>{number}</span><Pill tone="good">Complete</Pill><strong>{name}</strong><h3>{status}</h3><p>{detail}</p><code>{digest.slice(0, 22)}…</code></div>;
+}
+
+function formatBasisPoints(value: number | undefined) {
+  return value === undefined ? "—" : `${(value / 100).toFixed(2)}%`;
 }
 
 function Pipeline({ selectedLoan, onSelect }: { selectedLoan: string; onSelect: (id: string) => void }) {
