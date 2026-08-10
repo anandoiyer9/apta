@@ -14,6 +14,7 @@ The banker-facing demo follows **retail conventional purchase** cases across con
 - Deterministic material-change propagation, stale-finding invalidation, decision-version pinning, and replay.
 - Human approval commands with optimistic concurrency, role authority, required rationale, and separation of duties.
 - Provider-independent principal, authority, evidence-commitment, receipt, verification, and lifecycle contracts with a deterministic `mock-local` provider. The mock algorithm is explicitly non-cryptographic.
+- A live mortgage-application submission slice with server-resolved borrower authority, required-section and consent validation, active permissible purpose, optimistic concurrency, command idempotency, immutable application versions, a transactional `ApplicationSubmitted` event/outbox, frozen evidence, and commit-then-reconcile receipt handling.
 - PostgreSQL JSONB snapshots, append-only safe audit events, and automatic migrations; an in-memory seeded mode runs without infrastructure.
 - Axum REST endpoints and a server-sent-event stream for redacted case activity.
 - A responsive mortgage operations workbench with pipeline, loan workspace, workflow map, evidence graph, approval center, compliance/delivery console, and under-the-hood event wire.
@@ -81,8 +82,8 @@ docker compose up --build
 
 ## Demonstration script
 
-1. Start in **Loan pipeline** and call out real operational signals: owner, stage, condition count, approvals, compliance SLA, and lock exposure.
-2. Open synthetic high-balance loan `APT-10428`. Its San Francisco purchase is `$1,580,000`; a `$1,520,000` appraisal changes LTV from `72.5%` to `75.3%` and creates a collateral-variance review.
+1. Open **Application intake** and review synthetic application `APT-10502` as borrower Maya Thompson. Show all nine completed sections, five active consents, FCRA permissible purpose, masked identity fields, the Oakland property, and committed document versions. Certify and submit it, then inspect the immutable application version, evidence manifest, `ApplicationSubmitted` event, transactional outbox, and verified receipt. Switch to loan officer Maya Chen to show server-resolved staff authority and the receipt-reconciliation control.
+2. Continue in **Loan pipeline** and call out real operational signals: owner, stage, condition count, approvals, compliance SLA, and lock exposure. Open synthetic high-balance loan `APT-10428`; its San Francisco purchase is `$1,580,000`, and a `$1,520,000` appraisal creates a collateral-variance review.
 3. Show that only 17 months of restricted-stock vesting history are supported. Approved income policy excludes the RSU income, changes monthly qualifying income from `$31,250` to `$27,083`, and recalculates DTI from `35.4%` to `40.8%`.
 4. Open **Evidence graph** and trace both facts to a precise document/provider location, typed field, transformation, policy, and downstream consumers.
 5. Select **Run controlled replay**. Independent specialists execute concurrently, Rust applies effects, the previous DU/decision snapshot is invalidated, and the current package stops at a human gate.
@@ -100,6 +101,9 @@ For the two-browser presentation, use the exact commands and narration in the [d
 | `GET` | `/api/platform` | Product boundary and authority principles |
 | `GET` | `/api/portfolio` | Pipeline metrics and case summaries |
 | `GET` | `/api/applications/{id}` | Complete synthetic case workspace |
+| `GET` | `/api/applications/{id}/submission` | Borrower/operator submission workspace; requires `X-Apta-Principal-Id` |
+| `POST` | `/api/applications/{id}/submission` | Idempotent borrower submission; requires principal, expected-version, idempotency, and correlation headers |
+| `POST` | `/api/applications/{id}/submission/receipt/reconcile` | Authorized operator receipt reconciliation |
 | `POST` | `/api/applications/{id}/run` | Concurrent deterministic constellation replay |
 | `POST` | `/api/applications/{id}/approvals` | Versioned human approval command |
 | `GET` | `/api/events` | Redacted SSE event stream |

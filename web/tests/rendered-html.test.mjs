@@ -51,6 +51,12 @@ test("removes starter assets and keeps the core demo non-voice", async () => {
 
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
   assert.match(page, /Approval center/);
+  assert.match(page, /Application intake/);
+  assert.match(page, /Submit mortgage application/);
+  assert.match(page, /Identity resolved server-side/);
+  assert.match(page, /Corrections create amendments/);
+  assert.match(page, /Transactional outbox/);
+  assert.match(page, /Reconcile receipt/);
   assert.match(page, /Evidence graph/);
   assert.match(page, /No specialist can approve/);
   assert.match(page, /Current architecture/);

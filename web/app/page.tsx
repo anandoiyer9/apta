@@ -7,6 +7,7 @@ const deploymentMode: "baseline" | "weilliptic" = "baseline";
 
 type View =
   | "pipeline"
+  | "submission"
   | "workspace"
   | "workflow"
   | "evidence"
@@ -16,6 +17,7 @@ type View =
 
 const navItems: { id: View; label: string; short: string; count?: number }[] = [
   { id: "pipeline", label: "Loan pipeline", short: "PL", count: 6 },
+  { id: "submission", label: "Application intake", short: "IN", count: 1 },
   { id: "workspace", label: "Loan workspace", short: "LW" },
   { id: "workflow", label: "Workflow map", short: "WF" },
   { id: "evidence", label: "Evidence graph", short: "EV" },
@@ -26,6 +28,7 @@ const navItems: { id: View; label: string; short: string; count?: number }[] = [
 
 const viewCopy: Record<View, { eyebrow: string; title: string; description: string }> = {
   pipeline: { eyebrow: "Mortgage operations", title: "Loan pipeline", description: "Queues, deadlines, lock risk, conditions, and accountable owners across the active portfolio." },
+  submission: { eyebrow: "Borrower intake", title: "Application submission", description: "Validate the complete application, bind consent and permissible purpose, and commit an immutable submission record." },
   workspace: { eyebrow: "Decision workbench", title: "Loan workspace", description: "Application, evidence, calculations, collateral, pricing, and authority in one versioned case view." },
   workflow: { eyebrow: "Durable orchestration", title: "Workflow map", description: "Bounded specialists run concurrently; deterministic Rust code applies every material effect." },
   evidence: { eyebrow: "Evidence lineage", title: "Evidence graph", description: "Trace each material fact from source location through transformations to its decision use." },
@@ -60,6 +63,66 @@ function SectionTitle({ title, kicker, action }: { title: string; kicker?: strin
     </div>
   );
 }
+
+type SubmissionStage = "draft" | "application_in_progress" | "submitted";
+type ReceiptStatus = "not_required" | "pending" | "issued" | "verification_failed" | "issuance_failed" | "reconciled";
+
+type SubmissionReceipt = {
+  provider: string;
+  status: ReceiptStatus;
+  failure_policy: string;
+  failure_code: string | null;
+  request_commitment: string;
+  request: { request_id: string; correlation_id: string; evidence_refs: { id: string }[] };
+  receipt: null | {
+    receipt_id: string;
+    evidence_commitment: string;
+    signature: { algorithm: string; key_id: string; value: string };
+  };
+  verification: null | { verified: boolean; status: string; checked_at: string };
+};
+
+type SubmissionStatus = {
+  submission_id: string;
+  submission_version: number;
+  aggregate_version: number;
+  submitted_at: string;
+  snapshot_commitment: string;
+  evidence_manifest_id: string;
+  evidence_commitment: string;
+  event_id: string;
+  event_type: string;
+  outbox_status: "pending" | "published" | "failed";
+  receipt: SubmissionReceipt;
+  idempotent_replay: boolean;
+};
+
+type SubmissionWorkspace = {
+  actor: {
+    principal: { id: string; principal_type: string };
+    roles: string[];
+    assurance_level: string;
+    can_submit: boolean;
+    can_reconcile_receipt: boolean;
+  };
+  application: {
+    application_id: string;
+    loan_number: string;
+    stage: SubmissionStage;
+    aggregate_version: number;
+    latest_submission_version: number;
+    borrower: { display_name: string; ssn_masked: string; email_masked: string; current_address: string };
+    property: { address: string; county: string; property_type: string; occupancy_type: string; contract_price_cents: number; currency: string };
+    loan_terms: { product_code: string; purpose: string; loan_amount_cents: number; down_payment_cents: number; term_months: number; amortization_type: string; currency: string };
+    financial_summary: { employment_records: number; income_sources: number; asset_accounts: number; liability_records: number; declarations_complete: boolean };
+    sections: { section: string; status: string; completed_at: string | null }[];
+    consents: { consent_id: string; consent_type: string; status: string; disclosure_version: string; granted_at: string | null; expires_at: string | null }[];
+    permissible_purpose: null | { purpose_code: string; status: string; policy_version: string; expires_at: string | null };
+    documents: { document_id: string; document_type: string; version: number; file_name: string; status: string; classification: string; sha256: string }[];
+    updated_at: string;
+  };
+  latest_submission: SubmissionStatus | null;
+};
 
 export default function Home() {
   const [view, setView] = useState<View>("workspace");
@@ -196,22 +259,23 @@ export default function Home() {
 
       <main>
         <header className="topbar">
-          <div className="breadcrumbs"><span>Mortgage operations</span><b>/</b><strong>{view === "pipeline" ? "Pipeline" : selected.id}</strong></div>
+          <div className="breadcrumbs"><span>Mortgage operations</span><b>/</b><strong>{view === "pipeline" ? "Pipeline" : view === "submission" ? "APT-10502" : selected.id}</strong></div>
           <div className="top-actions">
             <span className={`deployment-badge deployment-${deploymentMode}`}>{deploymentMode === "weilliptic" ? "Weilliptic proof layer" : "Current architecture"}</span>
             <span className={`connection connection-${apiStatus}`}><i />{apiStatus === "connected" ? "Rust API connected" : apiStatus === "checking" ? "Checking API" : "Offline replay mode"}</span>
             <button className="icon-button" aria-label="Notifications">3</button>
-            <button className="primary-button" onClick={runReplay} disabled={running}>{running ? "Running controls…" : "Run mortgage workflow"}</button>
+            {view !== "submission" && <button className="primary-button" onClick={runReplay} disabled={running}>{running ? "Running controls…" : "Run mortgage workflow"}</button>}
           </div>
         </header>
 
         <div className="page-heading">
           <div><span>{view === "workspace" ? `${selected.id} · ${selected.loan.decisionVersion} · ${selected.region}` : copy.eyebrow}</span><h1>{view === "workspace" ? selected.name : copy.title}</h1><p>{view === "workspace" ? `${selected.product} · ${selected.occupancy}` : copy.description}</p></div>
-          {view !== "pipeline" && <div className="heading-aside"><Pill tone={selected.tone}>{selected.stage}</Pill><span>Owner</span><strong>{selected.owner}</strong></div>}
+          {view !== "pipeline" && <div className="heading-aside"><Pill tone={view === "submission" ? "info" : selected.tone}>{view === "submission" ? "Live intake" : selected.stage}</Pill><span>Owner</span><strong>{view === "submission" ? "Maya Chen" : selected.owner}</strong></div>}
         </div>
 
         <div className="content-area">
           {view === "pipeline" && <Pipeline selectedLoan={selectedLoan} onSelect={(id) => { openLoan(id); setView("workspace"); }} />}
+          {view === "submission" && <ApplicationSubmission apiStatus={apiStatus} onToast={setToast} />}
           {view === "workspace" && <Workspace loan={selected} onEvidence={(id) => { setSelectedEvidence(id); setView("evidence"); }} onApproval={() => setView("approvals")} events={events} approvalStatus={approvalStatus} />}
           {view === "workflow" && <Workflow loan={selected} running={running} completed={completedAgents} events={events} activeCount={activeCount} />}
           {view === "evidence" && <EvidenceView loan={selected} selected={selectedEv} onSelect={setSelectedEvidence} />}
@@ -224,6 +288,183 @@ export default function Home() {
       {toast && <div className="toast" role="status"><span>✓</span>{toast}</div>}
     </div>
   );
+}
+
+function ApplicationSubmission({ apiStatus, onToast }: { apiStatus: "checking" | "connected" | "offline"; onToast: (message: string) => void }) {
+  const [persona, setPersona] = useState<"borrower" | "operator">("borrower");
+  const [workspace, setWorkspace] = useState<SubmissionWorkspace | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [working, setWorking] = useState(false);
+  const [attested, setAttested] = useState(false);
+  const [error, setError] = useState("");
+  const [lastCommand, setLastCommand] = useState<{ key: string; expectedVersion: number } | null>(null);
+  const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? "http://127.0.0.1:8080";
+  const principal = persona === "borrower" ? "borrower_app_submit_001" : "maya_chen";
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${base}/api/applications/app_submit_001/submission`, {
+      headers: { "X-Apta-Principal-Id": principal },
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body?.error?.message ?? "Unable to load the application submission workspace.");
+        setWorkspace(body as SubmissionWorkspace);
+      })
+      .catch((reason) => {
+        if (reason instanceof DOMException && reason.name === "AbortError") return;
+        setError(reason instanceof Error ? reason.message : "Unable to load the submission workspace.");
+      })
+      .finally(() => setLoading(false));
+    return () => controller.abort();
+  }, [base, principal]);
+
+  const switchPersona = (next: "borrower" | "operator") => {
+    if (next === persona) return;
+    setLoading(true);
+    setError("");
+    setPersona(next);
+  };
+
+  const submit = async (retry = false) => {
+    if (!workspace || working) return;
+    const command = retry && lastCommand
+      ? lastCommand
+      : { key: `borrower-submit-${workspace.application.application_id}-v${workspace.application.aggregate_version}`, expectedVersion: workspace.application.aggregate_version };
+    setWorking(true);
+    setError("");
+    try {
+      const response = await fetch(`${base}/api/applications/${workspace.application.application_id}/submission`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Apta-Principal-Id": principal,
+          "X-Apta-Expected-Version": String(command.expectedVersion),
+          "Idempotency-Key": command.key,
+          "X-Correlation-Id": `portal:${command.key}`,
+        },
+        body: JSON.stringify({ consent_attestation: true }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body?.error?.message ?? "Application submission failed.");
+      const status = body as SubmissionStatus;
+      setLastCommand(command);
+      setWorkspace((current) => current ? {
+        ...current,
+        application: {
+          ...current.application,
+          stage: "submitted",
+          aggregate_version: status.aggregate_version,
+          latest_submission_version: status.submission_version,
+        },
+        latest_submission: status,
+      } : current);
+      onToast(status.idempotent_replay ? "Exact retry returned the original committed submission" : "Application submitted · immutable snapshot and receipt committed");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Application submission failed.");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const reconcile = async () => {
+    if (!workspace || working) return;
+    setWorking(true);
+    setError("");
+    try {
+      const response = await fetch(`${base}/api/applications/${workspace.application.application_id}/submission/receipt/reconcile`, {
+        method: "POST",
+        headers: { "X-Apta-Principal-Id": principal },
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body?.error?.message ?? "Receipt reconciliation failed.");
+      setWorkspace((current) => current ? { ...current, latest_submission: body as SubmissionStatus } : current);
+      onToast("Receipt reconciled and independently verified");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Receipt reconciliation failed.");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  if (loading) return <section className="panel submission-loading"><span className="submission-spinner" /><strong>Loading normalized application</strong><small>Resolving identity, consent, documents, and current aggregate version</small></section>;
+  if (!workspace) return <section className="panel submission-unavailable"><Pill tone="bad">API unavailable</Pill><h2>Application intake could not be loaded</h2><p>{error || "Start the Rust API with PostgreSQL and try again."}</p><code>{apiStatus === "offline" ? `${base}/api/health is offline` : "Submission workspace unavailable"}</code></section>;
+
+  const app = workspace.application;
+  const status = workspace.latest_submission;
+  const completeSections = app.sections.filter((section) => section.status === "complete" || section.status === "not_applicable").length;
+  const grantedConsents = app.consents.filter((consent) => consent.status === "granted").length;
+  const receiptTone: Tone = !status ? "neutral" : status.receipt.status === "issued" || status.receipt.status === "reconciled" ? "good" : status.receipt.status === "issuance_failed" || status.receipt.status === "verification_failed" ? "bad" : "warn";
+  const canSubmit = workspace.actor.can_submit && app.stage !== "submitted";
+
+  return <div className="submission-layout">
+    <section className="submission-commandbar">
+      <div><span>Viewing as</span><div className="persona-switch" role="group" aria-label="Submission workspace persona"><button className={persona === "borrower" ? "active" : ""} onClick={() => switchPersona("borrower")}>Maya Thompson · Borrower</button><button className={persona === "operator" ? "active" : ""} onClick={() => switchPersona("operator")}>Maya Chen · Loan officer</button></div></div>
+      <div className="identity-proof"><span>Identity resolved server-side</span><strong>{workspace.actor.principal.id}</strong><small>{workspace.actor.roles.join(" · ")} · {workspace.actor.assurance_level.replaceAll("_", " ")}</small></div>
+      <Pill tone={app.stage === "submitted" ? "good" : "info"}>{app.stage.replaceAll("_", " ")}</Pill>
+    </section>
+
+    {error && <div className="submission-error" role="alert"><span>!</span><div><strong>Action could not be completed</strong><p>{error}</p></div></div>}
+
+    <div className="submission-summary-grid">
+      <Metric label="Application" value={app.loan_number} detail={`Aggregate version ${app.aggregate_version}`} tone="info" />
+      <Metric label="Required sections" value={`${completeSections} / 9`} detail="URLA-aligned intake controls" tone={completeSections === 9 ? "good" : "warn"} />
+      <Metric label="Active consents" value={`${grantedConsents} / 5`} detail={app.permissible_purpose?.status === "active" ? "Permissible purpose active" : "Purpose record missing"} tone={grantedConsents === 5 && app.permissible_purpose?.status === "active" ? "good" : "bad"} />
+      <Metric label="Evidence package" value={`${app.documents.length} documents`} detail={status ? status.evidence_manifest_id : "Ready to freeze at submission"} tone={status ? "good" : "info"} />
+      <Metric label="Execution receipt" value={status ? status.receipt.status.replaceAll("_", " ") : "Not requested"} detail={status?.receipt.receipt?.receipt_id ?? "Created after material commit"} tone={receiptTone} />
+    </div>
+
+    <div className="submission-columns">
+      <div className="submission-primary">
+        <section className="panel submission-hero">
+          <div className="submission-hero-copy"><span>Digital mortgage application</span><h2>{app.borrower.display_name}</h2><p>{app.loan_terms.product_code} · {app.loan_terms.term_months / 12}-year {app.loan_terms.amortization_type} · {app.property.occupancy_type.replaceAll("_", " ")}</p></div>
+          <div className="submission-amount"><small>Requested principal</small><strong>{formatMoney(app.loan_terms.loan_amount_cents, app.loan_terms.currency)}</strong><span>{formatMoney(app.property.contract_price_cents, app.property.currency)} purchase · {formatMoney(app.loan_terms.down_payment_cents, app.loan_terms.currency)} down</span></div>
+          <div className="submission-facts"><Fact label="SSN" value={app.borrower.ssn_masked} /><Fact label="Email" value={app.borrower.email_masked} /><Fact label="Current address" value={app.borrower.current_address} /><Fact label="Subject property" value={app.property.address} /><Fact label="County" value={app.property.county} /><Fact label="Purpose" value={app.loan_terms.purpose} /></div>
+        </section>
+
+        <section className="panel">
+          <SectionTitle title="Submission readiness" kicker="Required sections · server validated" action={<Pill tone={completeSections === 9 ? "good" : "warn"}>{completeSections === 9 ? "Complete" : "Action required"}</Pill>} />
+          <div className="submission-check-grid">{app.sections.map((section, index) => <div className="submission-check" key={section.section}><span>{String(index + 1).padStart(2, "0")}</span><div><strong>{section.section.replaceAll("_", " & ")}</strong><small>{section.completed_at ? `Completed ${formatDate(section.completed_at)}` : "Not complete"}</small></div><Pill tone={section.status === "complete" || section.status === "not_applicable" ? "good" : "warn"}>{section.status.replaceAll("_", " ")}</Pill></div>)}</div>
+        </section>
+
+        <section className="panel">
+          <SectionTitle title="Consent & permissible purpose" kicker="Borrower grants · disclosure versions · FCRA purpose" />
+          <div className="consent-table"><div className="consent-row consent-head"><span>Authorization</span><span>Version</span><span>Granted</span><span>Status</span></div>{app.consents.map((consent) => <div className="consent-row" key={consent.consent_id}><span><strong>{consent.consent_type.replaceAll("_", " ")}</strong><small>{consent.consent_id}</small></span><code>{consent.disclosure_version}</code><span>{consent.granted_at ? formatDate(consent.granted_at) : "—"}</span><Pill tone={consent.status === "granted" ? "good" : "bad"}>{consent.status}</Pill></div>)}</div>
+          <div className="purpose-strip"><span>FCRA</span><div><strong>Mortgage credit application permissible purpose</strong><small>{app.permissible_purpose?.policy_version ?? "No policy record"} · {app.permissible_purpose?.expires_at ? `expires ${formatDate(app.permissible_purpose.expires_at)}` : "no recorded expiry"}</small></div><Pill tone={app.permissible_purpose?.status === "active" ? "good" : "bad"}>{app.permissible_purpose?.status ?? "missing"}</Pill></div>
+        </section>
+
+        <section className="panel">
+          <SectionTitle title="Submitted document package" kicker="Latest immutable object versions · content commitments only" />
+          <div className="submission-documents">{app.documents.map((document) => <div key={document.document_id}><span className="doc-icon">DOC</span><div><strong>{document.document_type.replaceAll("_", " ")}</strong><small>{document.file_name} · version {document.version}</small><code>sha256:{document.sha256}</code></div><div><Pill tone="good">{document.status}</Pill><small>{document.classification.replaceAll("_", " ")}</small></div></div>)}</div>
+        </section>
+      </div>
+
+      <aside className="submission-side">
+        {!status && <section className="panel submit-control"><SectionTitle title={persona === "borrower" ? "Borrower certification" : "Submission status"} kicker={persona === "borrower" ? "Material legal action" : "Borrower-controlled action"} />{persona === "borrower" ? <><label className="submission-attestation"><input type="checkbox" checked={attested} onChange={(event) => setAttested(event.target.checked)} /><span><strong>I certify and submit this application.</strong><small>I reviewed the application, authorize the listed verification activities, and understand that this action creates an immutable submitted version.</small></span></label><button className="primary-button submit-application-button" disabled={!attested || !canSubmit || working} onClick={() => submit(false)}>{working ? "Committing application…" : "Submit mortgage application"}</button><p className="submit-policy-note">One transaction freezes the snapshot and evidence, advances state, emits the versioned event and outbox record, and opens the receipt request.</p></> : <div className="operator-wait"><span>Borrower action required</span><strong>The assigned loan officer cannot submit on the borrower&apos;s behalf.</strong><p>Identity and ownership are resolved from the server-side principal and application-party records.</p></div>}</section>}
+
+        {status && <section className={`panel submission-proof proof-${receiptTone}`}><SectionTitle title="Submission evidence" kicker={`Version ${status.submission_version} · committed ${formatDateTime(status.submitted_at)}`} action={<Pill tone={receiptTone}>{status.receipt.status.replaceAll("_", " ")}</Pill>} /><div className="proof-seal"><span>{status.receipt.verification?.verified ? "✓" : status.receipt.status === "issuance_failed" ? "!" : "…"}</span><div><small>Application version</small><strong>{status.submission_id}</strong><p>{status.receipt.verification?.verified ? "Receipt envelope verified against the committed request." : "Business state is committed; receipt remains visible for reconciliation."}</p></div></div><EvidenceLine label="Snapshot commitment" value={status.snapshot_commitment} /><EvidenceLine label="Evidence manifest" value={status.evidence_manifest_id} /><EvidenceLine label="Evidence commitment" value={status.evidence_commitment} /><EvidenceLine label="Domain event" value={`${status.event_type} · ${status.event_id}`} /><EvidenceLine label="Transactional outbox" value={`${status.outbox_status} · aggregate v${status.aggregate_version}`} /><EvidenceLine label="Receipt request" value={status.receipt.request.request_id} />{status.receipt.receipt && <><EvidenceLine label="Receipt ID" value={status.receipt.receipt.receipt_id} /><EvidenceLine label="Provider / signer" value={`${status.receipt.provider} · ${status.receipt.receipt.signature.algorithm} · ${status.receipt.receipt.signature.key_id}`} /><EvidenceLine label="Signature" value={status.receipt.receipt.signature.value} /></>}<div className="proof-actions">{lastCommand && persona === "borrower" && <button disabled={working} onClick={() => submit(true)}>Replay exact request</button>}{workspace.actor.can_reconcile_receipt && (status.receipt.status === "issuance_failed" || status.receipt.status === "verification_failed" || status.receipt.status === "pending") && <button className="primary-button" disabled={working} onClick={reconcile}>{working ? "Reconciling…" : "Reconcile receipt"}</button>}</div>{status.idempotent_replay && <div className="idempotency-result"><span>✓</span><p><strong>Idempotent replay confirmed.</strong> The original version, event, evidence manifest, and receipt were returned; no duplicate material records were written.</p></div>}</section>}
+
+        <section className="panel amendment-policy"><SectionTitle title="Correction policy" kicker="Submitted records are immutable" /><div><span>01</span><p><strong>No in-place overwrite</strong> of a submitted snapshot, event, or amendment record.</p></div><div><span>02</span><p><strong>Corrections create amendments</strong> that name the base version, changed sections, reason, actor, and evidence manifest.</p></div><div><span>03</span><p><strong>History remains reproducible</strong> across every application version and downstream decision.</p></div></section>
+      </aside>
+    </div>
+  </div>;
+}
+
+function EvidenceLine({ label, value }: { label: string; value: string }) {
+  return <div className="evidence-line"><span>{label}</span><code>{value}</code></div>;
+}
+
+function formatMoney(cents: number, currency: string) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(cents / 100);
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Los_Angeles" }).format(new Date(value));
+}
+
+function formatDateTime(value: string) {
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone: "America/Los_Angeles" }).format(new Date(value));
 }
 
 function Pipeline({ selectedLoan, onSelect }: { selectedLoan: string; onSelect: (id: string) => void }) {

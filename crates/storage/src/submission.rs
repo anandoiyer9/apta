@@ -396,7 +396,7 @@ impl SubmissionRepository for PostgresCaseRepository {
         sqlx::query(
             "INSERT INTO apta_evidence.evidence_manifests \
              (manifest_id, application_id, manifest_version, manifest_sha256, item_count, \
-              created_by, created_at, frozen) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)",
+              created_by, created_at, frozen) VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE)",
         )
         .bind(&prepared.evidence_manifest_id)
         .bind(&prepared.command.application_id)
@@ -430,6 +430,14 @@ impl SubmissionRepository for PostgresCaseRepository {
             .execute(&mut *transaction)
             .await?;
         }
+
+        sqlx::query(
+            "UPDATE apta_evidence.evidence_manifests SET frozen = TRUE \
+             WHERE manifest_id = $1 AND frozen = FALSE",
+        )
+        .bind(&prepared.evidence_manifest_id)
+        .execute(&mut *transaction)
+        .await?;
 
         let snapshot_value = serde_json::to_value(&prepared.snapshot)?;
         sqlx::query(
