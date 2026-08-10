@@ -871,12 +871,10 @@ impl PostgresCaseRepository {
             .execute(&mut *transaction)
             .await?;
         }
-        sqlx::query(
-            "UPDATE apta_evidence.evidence_manifests SET frozen=TRUE WHERE manifest_id=$1",
-        )
-        .bind(&prepared.analysis.evidence_manifest_id)
-        .execute(&mut *transaction)
-        .await?;
+        sqlx::query("UPDATE apta_evidence.evidence_manifests SET frozen=TRUE WHERE manifest_id=$1")
+            .bind(&prepared.analysis.evidence_manifest_id)
+            .execute(&mut *transaction)
+            .await?;
 
         for fact in &prepared.analysis.facts {
             sqlx::query(

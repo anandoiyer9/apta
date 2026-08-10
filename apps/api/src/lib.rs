@@ -1,7 +1,8 @@
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use apta_domain::{
-    ApprovalCommand, HumanDeterminationCommand, RunUnderwritingCommand, SubmitApplicationCommand,
+    ApprovalCommand, EvidenceChallengeCommand, EvidenceChallengeMode, HumanDeterminationCommand,
+    RunUnderwritingCommand, SelectiveDisclosureCommand, SubmitApplicationCommand,
     UnderwritingOutcome,
 };
 use apta_orchestrator::{LoanEngine, OrchestratorError};
@@ -75,6 +76,19 @@ pub fn app(engine: Arc<LoanEngine>, persistence_mode: &'static str) -> Router {
         .route(
             "/api/applications/{id}/underwriting/receipt/reconcile",
             post(reconcile_underwriting_receipt),
+        )
+        .route("/api/applications/{id}/evidence-graph", get(evidence_graph))
+        .route(
+            "/api/applications/{id}/evidence-graph/verify",
+            post(verify_evidence_graph),
+        )
+        .route(
+            "/api/applications/{id}/evidence-graph/challenge",
+            post(challenge_evidence_graph),
+        )
+        .route(
+            "/api/applications/{id}/evidence-graph/disclosures",
+            post(create_selective_disclosure),
         )
         .route("/api/applications/{id}/run", post(run_workflow))
         .route("/api/applications/{id}/approvals", post(decide_approval))
@@ -311,6 +325,85 @@ async fn reconcile_underwriting_receipt(
     )?))
 }
 
+async fn evidence_graph(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?;
+    Ok(Json(serde_json::to_value(
+        state.engine.evidence_graph(&id, principal_id).await?,
+    )?))
+}
+
+async fn verify_evidence_graph(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?;
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .verify_evidence_graph(&id, principal_id)
+            .await?,
+    )?))
+}
+
+#[derive(Deserialize)]
+struct EvidenceChallengeBody {
+    mode: EvidenceChallengeMode,
+}
+
+async fn challenge_evidence_graph(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<EvidenceChallengeBody>,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?.to_string();
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .challenge_evidence_graph(EvidenceChallengeCommand {
+                application_id: id,
+                principal_id,
+                mode: body.mode,
+                challenged_at: chrono::Utc::now(),
+            })
+            .await?,
+    )?))
+}
+
+#[derive(Deserialize)]
+struct SelectiveDisclosureBody {
+    purpose: String,
+    recipient: String,
+    requested_node_ids: Vec<String>,
+}
+
+async fn create_selective_disclosure(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<SelectiveDisclosureBody>,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?.to_string();
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .create_selective_disclosure(SelectiveDisclosureCommand {
+                application_id: id,
+                principal_id,
+                purpose: body.purpose,
+                recipient: body.recipient,
+                requested_node_ids: body.requested_node_ids,
+                created_at: chrono::Utc::now(),
+            })
+            .await?,
+    )?))
+}
+
 fn expected_version(headers: &HeaderMap) -> Result<u64, ApiError> {
     required_header(headers, "x-apta-expected-version")?
         .parse::<u64>()
@@ -416,7 +509,10 @@ impl From<OrchestratorError> for ApiError {
                 apta_domain::UnderwritingValidationError::UnauthorizedEvaluation
                 | apta_domain::UnderwritingValidationError::UnauthorizedHumanDetermination
                 | apta_domain::UnderwritingValidationError::ElevatedAuthorityRequired,
-            ) => (StatusCode::FORBIDDEN, "authority_forbidden"),
+            )
+            | OrchestratorError::EvidenceGraph(apta_domain::EvidenceGraphError::Unauthorized) => {
+                (StatusCode::FORBIDDEN, "authority_forbidden")
+            }
             OrchestratorError::SubmissionValidation(_) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "submission_invalid")
             }
@@ -425,6 +521,12 @@ impl From<OrchestratorError> for ApiError {
             }
             OrchestratorError::UnderwritingValidation(_) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "underwriting_invalid")
+            }
+            OrchestratorError::EvidenceGraph(
+                apta_domain::EvidenceGraphError::DecisionIncomplete,
+            ) => (StatusCode::CONFLICT, "decision_incomplete"),
+            OrchestratorError::EvidenceGraph(_) => {
+                (StatusCode::UNPROCESSABLE_ENTITY, "evidence_graph_invalid")
             }
             OrchestratorError::ReceiptRequiredUnavailable(_) => (
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -748,5 +850,109 @@ mod tests {
             .await
             .expect("workspace response");
         assert_eq!(workspace.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn evidence_graph_api_verifies_challenges_and_discloses_without_raw_pii() {
+        let app = test_app();
+        assert_eq!(
+            app.clone()
+                .oneshot(underwriting_request("maya_chen", "graph-api-uw", 2))
+                .await
+                .expect("evaluation")
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(determination_request("robert_ellis", "graph-api-det", 3))
+                .await
+                .expect("determination")
+                .status(),
+            StatusCode::OK
+        );
+
+        let forbidden = app
+            .clone()
+            .oneshot(
+                Request::get("/api/applications/app_submit_001/evidence-graph")
+                    .header("x-apta-principal-id", "maya_chen")
+                    .body(Body::empty())
+                    .expect("forbidden graph"),
+            )
+            .await
+            .expect("forbidden response");
+        assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+
+        let verified = app
+            .clone()
+            .oneshot(
+                Request::post("/api/applications/app_submit_001/evidence-graph/verify")
+                    .header("x-apta-principal-id", "robert_ellis")
+                    .body(Body::empty())
+                    .expect("verify graph"),
+            )
+            .await
+            .expect("verify response");
+        assert_eq!(verified.status(), StatusCode::OK);
+        let verified_bytes = to_bytes(verified.into_body(), usize::MAX)
+            .await
+            .expect("verified graph body");
+        let graph: serde_json::Value = serde_json::from_slice(&verified_bytes).expect("graph JSON");
+        assert_eq!(graph["status"], "verified");
+        let encoded = String::from_utf8(verified_bytes.to_vec()).expect("UTF-8");
+        assert!(!encoded.contains("Maya Thompson"));
+        assert!(!encoded.contains("4107"));
+
+        let challenged = app
+            .clone()
+            .oneshot(
+                Request::post("/api/applications/app_submit_001/evidence-graph/challenge")
+                    .header("content-type", "application/json")
+                    .header("x-apta-principal-id", "robert_ellis")
+                    .body(Body::from(r#"{"mode":"tampered_copy"}"#))
+                    .expect("challenge graph"),
+            )
+            .await
+            .expect("challenge response");
+        assert_eq!(challenged.status(), StatusCode::OK);
+        let challenged: serde_json::Value = serde_json::from_slice(
+            &to_bytes(challenged.into_body(), usize::MAX)
+                .await
+                .expect("challenge body"),
+        )
+        .expect("challenge JSON");
+        assert_eq!(challenged["status"], "tamper_detected");
+
+        let selected = graph["nodes"]
+            .as_array()
+            .expect("nodes")
+            .iter()
+            .filter(|node| {
+                matches!(
+                    node["kind"].as_str(),
+                    Some("human_determination" | "receipt")
+                )
+            })
+            .filter_map(|node| node["node_id"].as_str())
+            .collect::<Vec<_>>();
+        let disclosure = app
+            .oneshot(
+                Request::post("/api/applications/app_submit_001/evidence-graph/disclosures")
+                    .header("content-type", "application/json")
+                    .header("x-apta-principal-id", "robert_ellis")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "purpose": "Regulator decision review",
+                            "recipient": "OCC review team",
+                            "requested_node_ids": selected,
+                        })
+                        .to_string(),
+                    ))
+                    .expect("disclosure request"),
+            )
+            .await
+            .expect("disclosure response");
+        assert_eq!(disclosure.status(), StatusCode::OK);
     }
 }

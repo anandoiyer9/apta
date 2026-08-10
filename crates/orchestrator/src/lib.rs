@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use tokio::{sync::broadcast, task::JoinSet, time::Duration};
 
+mod evidence_graph;
 mod receipts;
 mod submission;
 mod underwriting;
@@ -169,6 +170,8 @@ pub enum OrchestratorError {
     UnderwritingValidation(#[from] apta_domain::UnderwritingValidationError),
     #[error("a verified receipt is required before the human lending decision can commit: {0}")]
     ReceiptRequiredUnavailable(String),
+    #[error("evidence graph operation failed: {0}")]
+    EvidenceGraph(#[from] apta_domain::EvidenceGraphError),
     #[error("principal is not authorized to reconcile this receipt")]
     ReceiptReconciliationForbidden,
     #[error("receipt in state {0:?} does not require reconciliation")]

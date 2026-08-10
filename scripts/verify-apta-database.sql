@@ -19,7 +19,13 @@ SELECT
     (SELECT count(*) FROM apta_agent.tool_calls) AS tool_calls,
     (SELECT count(*) FROM apta_agent.agent_handoffs) AS handoffs,
     (SELECT count(*) FROM apta_evidence.execution_records) AS execution_records,
-    (SELECT count(*) FROM apta_evidence.receipt_records) AS receipt_records;
+    (SELECT count(*) FROM apta_evidence.receipt_records) AS receipt_records,
+    (SELECT count(*) FROM apta_decisioning.verified_facts) AS verified_facts,
+    (SELECT count(*) FROM apta_decisioning.calculation_results) AS calculation_results,
+    (SELECT count(*) FROM apta_decisioning.agent_recommendations) AS agent_recommendations,
+    (SELECT count(*) FROM apta_decisioning.human_determinations) AS human_determinations,
+    (SELECT count(*) FROM apta_evidence.graph_verification_runs) AS graph_verification_runs,
+    (SELECT count(*) FROM apta_evidence.selective_disclosure_packages) AS disclosure_packages;
 
 SELECT loan_number,
        borrower_name,
@@ -59,3 +65,15 @@ FROM apta_evidence.receipt_records
 WHERE request_envelope ->> 'request_id' <> receipt_request_id
    OR request_envelope ->> 'evidence_commitment' <> evidence_commitment_sha256
    OR request_envelope ->> 'idempotency_key' <> idempotency_key;
+
+SELECT d.determination_id
+FROM apta_decisioning.human_determinations d
+LEFT JOIN apta_evidence.receipt_records r ON r.decision_id = d.decision_id
+WHERE r.receipt_request_id IS NULL
+   OR r.receipt_status NOT IN ('issued', 'reconciled')
+   OR COALESCE((r.verification_result ->> 'verified')::boolean, FALSE) = FALSE;
+
+SELECT g.verification_run_id
+FROM apta_evidence.graph_verification_runs g
+LEFT JOIN apta_decisioning.underwriting_decisions d ON d.decision_id = g.decision_id
+WHERE d.decision_id IS NULL;

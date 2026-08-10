@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { agents, loanCases, type CaseEvent, type CaseEvidence, type LoanCase, type Tone } from "./demo-data";
+import { agents, loanCases, type CaseEvent, type LoanCase, type Tone } from "./demo-data";
 
 const deploymentMode: "baseline" | "weilliptic" = "baseline";
 
@@ -171,10 +171,32 @@ type UnderwritingWorkspace = {
   latest_determination: HumanDetermination | null;
 };
 
+type EvidenceGraphData = {
+  application_id: string;
+  loan_number: string;
+  decision_id: string | null;
+  generated_at: string;
+  generated_for_principal: string;
+  status: "verified" | "incomplete" | "tamper_detected" | "missing_receipt" | "broken_link";
+  nodes: { node_id: string; kind: string; label: string; safe_summary: string; version: string; occurred_at: string; principal_id: string; authority_version: string | null; derivation_type: string; status: string; commitment: string; receipt_id: string | null; signature_verified: boolean | null; restricted_value_withheld: boolean }[];
+  edges: { edge_id: string; from_node_id: string; to_node_id: string; relationship: string; derivation_type: string; intact: boolean }[];
+  failures: string[];
+  graph_commitment: string;
+  simulation: boolean;
+};
+
+type DisclosurePackage = {
+  disclosure_id: string;
+  purpose: string;
+  recipient: string;
+  nodes: { node_id: string; label: string; kind: string; commitment: string }[];
+  omitted_node_count: number;
+  package_commitment: string;
+};
+
 export default function Home() {
   const [view, setView] = useState<View>("workspace");
   const [selectedLoan, setSelectedLoan] = useState("APT-10428");
-  const [selectedEvidence, setSelectedEvidence] = useState("EV-102");
   const [running, setRunning] = useState(false);
   const [completedAgents, setCompletedAgents] = useState<number[]>(agents.map((_, index) => index));
   const [events, setEvents] = useState<CaseEvent[]>(loanCases[0].events);
@@ -184,7 +206,6 @@ export default function Home() {
   const [toast, setToast] = useState("");
 
   const selected = loanCases.find((loan) => loan.id === selectedLoan) ?? loanCases[0];
-  const selectedEv = selected.evidence.find((item) => item.id === selectedEvidence) ?? selected.evidence[0];
   const copy = viewCopy[view];
 
   useEffect(() => {
@@ -207,7 +228,6 @@ export default function Home() {
   const openLoan = (id: string) => {
     const next = loanCases.find((loan) => loan.id === id) ?? loanCases[0];
     setSelectedLoan(next.id);
-    setSelectedEvidence(next.evidence[0].id);
     setEvents(next.events);
     setApprovalStatus("Pending");
   };
@@ -324,9 +344,9 @@ export default function Home() {
           {view === "pipeline" && <Pipeline selectedLoan={selectedLoan} onSelect={(id) => { openLoan(id); setView("workspace"); }} />}
           {view === "submission" && <ApplicationSubmission apiStatus={apiStatus} onToast={setToast} />}
           {view === "underwriting" && <UnderwritingDecision onToast={setToast} onOpenSubmission={() => setView("submission")} />}
-          {view === "workspace" && <Workspace loan={selected} onEvidence={(id) => { setSelectedEvidence(id); setView("evidence"); }} onApproval={() => setView("approvals")} events={events} approvalStatus={approvalStatus} />}
+          {view === "workspace" && <Workspace loan={selected} onEvidence={() => setView("evidence")} onApproval={() => setView("approvals")} events={events} approvalStatus={approvalStatus} />}
           {view === "workflow" && <Workflow loan={selected} running={running} completed={completedAgents} events={events} activeCount={activeCount} />}
-          {view === "evidence" && <EvidenceView loan={selected} selected={selectedEv} onSelect={setSelectedEvidence} />}
+          {view === "evidence" && <EvidenceGraphLive onToast={setToast} onOpenUnderwriting={() => setView("underwriting")} />}
           {view === "approvals" && <Approvals loan={selected} status={approvalStatus} comment={comment} setComment={setComment} decide={decide} onEvidence={() => setView("evidence")} />}
           {view === "compliance" && <Compliance loan={selected} />}
           {view === "audit" && <Audit loan={selected} events={events} />}
@@ -528,8 +548,6 @@ function UnderwritingDecision({ onToast, onOpenSubmission }: { onToast: (message
   const principal = persona === "operator" ? "maya_chen" : persona === "underwriter" ? "robert_ellis" : "decision_agent";
 
   const load = async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError("");
     try {
       const response = await fetch(`${base}/api/applications/app_submit_001/underwriting`, {
         headers: { "X-Apta-Principal-Id": principal }, signal,
@@ -550,8 +568,11 @@ function UnderwritingDecision({ onToast, onOpenSubmission }: { onToast: (message
 
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
+    const request = window.setTimeout(() => void load(controller.signal), 0);
+    return () => {
+      window.clearTimeout(request);
+      controller.abort();
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, principal]);
 
@@ -770,10 +791,120 @@ function Workflow({ loan, running, completed, events, activeCount }: { loan: Loa
   </div>;
 }
 
-function EvidenceView({ loan, selected, onSelect }: { loan: LoanCase; selected: CaseEvidence; onSelect: (id: string) => void }) {
-  return <div className="evidence-layout">
-    <section className="panel evidence-list"><SectionTitle title="Material evidence" kicker={`${loan.evidence.length} facts used by calculations, conditions, or decision factors`} /><div className="evidence-table"><div className="evidence-row evidence-head"><span>Fact</span><span>Normalized value</span><span>Source location</span><span>Confidence</span></div>{loan.evidence.map((item) => <button className={`evidence-row ${selected.id === item.id ? "selected" : ""}`} key={item.id} onClick={() => onSelect(item.id)}><span><strong>{item.label}</strong><small>{item.id}</small></span><span><strong>{item.value}</strong><small>{item.used.length} downstream uses</small></span><span><strong>{item.source}</strong><small>{item.location}</small></span><span><Pill tone={item.tone}>{item.confidence}</Pill></span></button>)}</div></section>
-    <aside className="panel lineage-panel"><SectionTitle title={selected.label} kicker={`${loan.id} · ${selected.id} · evidence lineage`} /><div className="evidence-preview"><div className="document-paper"><span>RESTRICTED · SYNTHETIC</span><small>{selected.source}</small><div className="paper-lines"><i /><i /><i className="highlight" /><i /><i /></div><b>{selected.location}</b></div><div className="normalized-box"><small>Normalized fact</small><strong>{selected.value}</strong><Pill tone={selected.tone}>{selected.confidence} confidence</Pill></div></div><h3>Transformation chain</h3><ol className="lineage-chain">{selected.lineage.map((step, index) => <li key={step}><span>{index + 1}</span><div><strong>{step}</strong><small>{index === 0 ? "Immutable source commitment" : index === selected.lineage.length - 1 ? "Versioned policy / tool result" : "Deterministic transformation"}</small></div></li>)}</ol><h3>Downstream consumers</h3><div className="consumer-list">{selected.used.map((use) => <span key={use}>{use}</span>)}</div><div className="manifest-box"><span>Evidence commitment</span><code>{loan.loan.manifest}</code><small>Included in decision package {loan.loan.decisionVersion}</small></div></aside>
+function EvidenceGraphLive({ onToast, onOpenUnderwriting }: { onToast: (message: string) => void; onOpenUnderwriting: () => void }) {
+  const [graph, setGraph] = useState<EvidenceGraphData | null>(null);
+  const [selectedId, setSelectedId] = useState("");
+  const [disclosure, setDisclosure] = useState<DisclosurePackage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? "http://127.0.0.1:8080";
+  const principal = "robert_ellis";
+
+  const load = async (signal?: AbortSignal) => {
+    try {
+      const response = await fetch(`${base}/api/applications/app_submit_001/evidence-graph`, { headers: { "X-Apta-Principal-Id": principal }, signal });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body?.error?.message ?? "Unable to build evidence graph.");
+      const next = body as EvidenceGraphData;
+      setGraph(next);
+      setSelectedId((current) => current && next.nodes.some((node) => node.node_id === current) ? current : next.nodes.find((node) => node.kind === "human_determination")?.node_id ?? next.nodes[0]?.node_id ?? "");
+    } catch (reason) {
+      if (reason instanceof DOMException && reason.name === "AbortError") return;
+      setGraph(null);
+      setError(reason instanceof Error ? reason.message : "Unable to build evidence graph.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const request = window.setTimeout(() => void load(controller.signal), 0);
+    return () => {
+      window.clearTimeout(request);
+      controller.abort();
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base]);
+
+  const runGraphAction = async (path: "verify" | "challenge", mode?: "tampered_copy" | "missing_receipt_copy" | "broken_link_copy") => {
+    if (working) return;
+    setWorking(true);
+    setError("");
+    try {
+      const response = await fetch(`${base}/api/applications/app_submit_001/evidence-graph/${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Apta-Principal-Id": principal },
+        body: path === "challenge" ? JSON.stringify({ mode }) : undefined,
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body?.error?.message ?? "Evidence verification failed.");
+      setGraph(body as EvidenceGraphData);
+      setDisclosure(null);
+      onToast(path === "verify" ? "Stored lineage and both receipt signatures verified" : `Controlled ${mode?.replaceAll("_", " ")} detected without modifying source records`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Evidence verification failed.");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const disclose = async () => {
+    if (!graph || working) return;
+    const requested = graph.nodes.filter((node) => ["policy_finding", "agent_recommendation", "human_determination", "receipt"].includes(node.kind)).map((node) => node.node_id);
+    setWorking(true);
+    setError("");
+    try {
+      const response = await fetch(`${base}/api/applications/app_submit_001/evidence-graph/disclosures`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Apta-Principal-Id": principal },
+        body: JSON.stringify({ purpose: "Regulator decision review", recipient: "Authorized examination team", requested_node_ids: requested }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body?.error?.message ?? "Selective disclosure failed.");
+      setDisclosure(body as DisclosurePackage);
+      onToast("Purpose-bound disclosure created · restricted applicant values withheld");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Selective disclosure failed.");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  if (loading) return <section className="panel submission-loading"><span className="submission-spinner" /><strong>Traversing stored decision lineage</strong><small>Source artifacts → facts → calculations and policy → agents → human authority → events → receipts</small></section>;
+  if (!graph) return <section className="panel submission-unavailable"><span className="shield">EV</span><h2>Completed decision required</h2><p>{error || "Complete the human underwriting determination before opening its evidence graph."}</p><button className="primary-button" onClick={onOpenUnderwriting}>Open decision workspace</button></section>;
+
+  const selected = graph.nodes.find((node) => node.node_id === selectedId) ?? graph.nodes[0];
+  const relatedEdges = graph.edges.filter((edge) => edge.from_node_id === selected?.node_id || edge.to_node_id === selected?.node_id);
+  const layers = [
+    { title: "Source", kinds: ["source_artifact"] },
+    { title: "Claims", kinds: ["verified_fact"] },
+    { title: "Decision logic", kinds: ["calculation", "policy_finding", "model_output"] },
+    { title: "Recommendation", kinds: ["agent_recommendation"] },
+    { title: "Authority", kinds: ["human_determination"] },
+    { title: "Proof", kinds: ["domain_event", "receipt"] },
+  ];
+  const statusTone: Tone = graph.status === "verified" ? "good" : graph.status === "incomplete" ? "warn" : "bad";
+
+  return <div className="graph-live-layout">
+    <section className="graph-toolbar">
+      <div><span>Stored decision lineage</span><strong>{graph.loan_number} · {graph.decision_id}</strong><small>{graph.nodes.length} nodes · {graph.edges.length} derivation links · generated for {graph.generated_for_principal}</small></div>
+      <div><Pill tone={statusTone}>{graph.simulation ? "Simulation · " : ""}{graph.status.replaceAll("_", " ")}</Pill><button disabled={working} onClick={() => void runGraphAction("verify")}>Verify live graph</button><button disabled={working || !graph.simulation} onClick={() => void load()}>Reset</button></div>
+    </section>
+    {error && <div className="submission-error"><span>!</span><div><strong>Evidence operation rejected</strong><p>{error}</p></div></div>}
+    {graph.failures.length > 0 && <div className="graph-failure"><span>!</span><div><strong>{graph.status.replaceAll("_", " ")}</strong>{graph.failures.map((failure) => <p key={failure}>{failure}</p>)}</div></div>}
+
+    <section className="panel graph-canvas">
+      <SectionTitle title="End-to-end provenance" kicker="Projected from immutable persisted lineage · restricted values withheld" action={<code>{graph.graph_commitment.slice(0, 26)}…</code>} />
+      <div className="graph-layers">{layers.map((layer, layerIndex) => <div className="graph-layer" key={layer.title}><div className="graph-layer-title"><span>{String(layerIndex + 1).padStart(2, "0")}</span><strong>{layer.title}</strong></div><div className="graph-node-list">{graph.nodes.filter((node) => layer.kinds.includes(node.kind)).map((node) => <button key={node.node_id} className={`${selected?.node_id === node.node_id ? "selected" : ""} graph-node-${node.status}`} onClick={() => setSelectedId(node.node_id)}><span><Dot tone={node.status === "verified" || node.status === "committed" ? "good" : node.status === "pending" ? "warn" : "bad"} />{node.kind.replaceAll("_", " ")}</span><strong>{node.label}</strong><p>{node.safe_summary}</p><small>{node.version} · {node.principal_id}</small></button>)}</div>{layerIndex < layers.length - 1 && <b className="graph-arrow">→</b>}</div>)}</div>
+    </section>
+
+    <div className="graph-detail-layout"><section className="panel graph-node-detail"><SectionTitle title={selected?.label ?? "Select a node"} kicker={selected ? `${selected.kind.replaceAll("_", " ")} · ${selected.status.replaceAll("_", " ")}` : "Node detail"} />{selected && <><div className="graph-detail-grid"><div><small>Version</small><strong>{selected.version}</strong></div><div><small>Principal</small><strong>{selected.principal_id}</strong></div><div><small>Authority</small><strong>{selected.authority_version ?? "Source system"}</strong></div><div><small>Timestamp</small><strong>{new Date(selected.occurred_at).toLocaleString()}</strong></div><div><small>Derivation</small><strong>{selected.derivation_type.replaceAll("_", " ")}</strong></div><div><small>Restricted data</small><strong>{selected.restricted_value_withheld ? "Withheld" : "Not present"}</strong></div></div><div className="graph-commitment"><span>Node commitment</span><code>{selected.commitment}</code></div>{selected.kind === "receipt" && <div className="graph-receipt"><Pill tone={selected.signature_verified ? "good" : "bad"}>{selected.signature_verified ? "Signature verified" : "Verification missing"}</Pill><strong>{selected.receipt_id ?? "Receipt unavailable"}</strong><small>The signature binds principal, authority, evidence, inputs, outputs, and the prior receipt where applicable.</small></div>}<h3>Stored relationships</h3><div className="graph-edge-list">{relatedEdges.map((edge) => <div key={edge.edge_id}><span>{edge.intact ? "✓" : "×"}</span><code>{edge.from_node_id === selected.node_id ? `this → ${edge.to_node_id}` : `${edge.from_node_id} → this`}</code><strong>{edge.relationship.replaceAll("_", " ")}</strong></div>)}</div></>}</section>
+      <aside className="graph-controls">
+        <section className="panel"><SectionTitle title="Controlled audit challenges" kicker="Non-mutating copies · source records remain intact" /><div className="graph-challenge-buttons"><button disabled={working} onClick={() => void runGraphAction("challenge", "tampered_copy")}><strong>Modify a copied fact</strong><small>Expect commitment and receipt mismatch</small></button><button disabled={working} onClick={() => void runGraphAction("challenge", "missing_receipt_copy")}><strong>Remove final receipt</strong><small>Expect unproven domain event</small></button><button disabled={working} onClick={() => void runGraphAction("challenge", "broken_link_copy")}><strong>Break a lineage edge</strong><small>Expect incomplete derivation path</small></button></div></section>
+        <section className="panel"><SectionTitle title="Selective disclosure" kicker="Regulator package · no raw restricted PII" /><div className="graph-disclosure"><p>Disclose policy findings, the recommendation, human determination, and receipts. Source documents and verified applicant values remain omitted.</p><button className="primary-button" disabled={working} onClick={disclose}>Create purpose-bound package</button>{disclosure && <div><Pill tone="good">Package committed</Pill><strong>{disclosure.disclosure_id}</strong><small>{disclosure.nodes.length} disclosed · {disclosure.omitted_node_count} withheld · {disclosure.recipient}</small><code>{disclosure.package_commitment}</code></div>}</div></section>
+      </aside></div>
   </div>;
 }
 

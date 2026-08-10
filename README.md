@@ -15,6 +15,9 @@ The banker-facing demo follows **retail conventional purchase** cases across con
 - Human approval commands with optimistic concurrency, role authority, required rationale, and separation of duties.
 - Provider-independent principal, authority, evidence-commitment, receipt, verification, and lifecycle contracts with a deterministic `mock-local` provider. The mock algorithm is explicitly non-cryptographic.
 - A live mortgage-application submission slice with server-resolved borrower authority, required-section and consent validation, active permissible purpose, optimistic concurrency, command idempotency, immutable application versions, a transactional `ApplicationSubmitted` event/outbox, frozen evidence, and commit-then-reconcile receipt handling.
+- A live underwriting-decision slice that persists verified facts, deterministic LTV/DTI/housing/reserve calculations, versioned policy findings, an AUS-style simulation, a non-authoritative agent recommendation, and an authorized human determination as separate immutable layers.
+- Human determination controls for approve, approve-with-conditions, suspend, and deny; stable customer-facing adverse-action reason codes; senior-authority overrides; and fail-closed receipt issuance before the final lending event can commit.
+- A database-derived evidence explorer that traverses source artifacts through claims, calculations, policy/model outputs, the agent recommendation, human authority, domain events, and both verified receipts. It includes non-mutating tamper, missing-receipt, and broken-link challenges plus persisted purpose-bound selective disclosure.
 - PostgreSQL JSONB snapshots, append-only safe audit events, and automatic migrations; an in-memory seeded mode runs without infrastructure.
 - Axum REST endpoints and a server-sent-event stream for redacted case activity.
 - A responsive mortgage operations workbench with pipeline, loan workspace, workflow map, evidence graph, approval center, compliance/delivery console, and under-the-hood event wire.
@@ -83,13 +86,12 @@ docker compose up --build
 ## Demonstration script
 
 1. Open **Application intake** and review synthetic application `APT-10502` as borrower Maya Thompson. Show all nine completed sections, five active consents, FCRA permissible purpose, masked identity fields, the Oakland property, and committed document versions. Certify and submit it, then inspect the immutable application version, evidence manifest, `ApplicationSubmitted` event, transactional outbox, and verified receipt. Switch to loan officer Maya Chen to show server-resolved staff authority and the receipt-reconciliation control.
-2. Continue in **Loan pipeline** and call out real operational signals: owner, stage, condition count, approvals, compliance SLA, and lock exposure. Open synthetic high-balance loan `APT-10428`; its San Francisco purchase is `$1,580,000`, and a `$1,520,000` appraisal creates a collateral-variance review.
-3. Show that only 17 months of restricted-stock vesting history are supported. Approved income policy excludes the RSU income, changes monthly qualifying income from `$31,250` to `$27,083`, and recalculates DTI from `35.4%` to `40.8%`.
-4. Open **Evidence graph** and trace both facts to a precise document/provider location, typed field, transformation, policy, and downstream consumers.
-5. Select **Run controlled replay**. Independent specialists execute concurrently, Rust applies effects, the previous DU/decision snapshot is invalidated, and the current package stops at a human gate.
-6. In **Approval center**, review actual factors, unresolved warnings, policy/AUS/evidence versions, authority, and separation-of-duties checks. Return, escalate, or authorize conditional approval with a required rationale.
-7. In **Compliance**, show TRID and valuation clocks, the changed-circumstance review, rate lock, pre-funding/post-close QC, HMDA, UCD, ULDD, saleability, and servicing readiness.
-8. Finish in **Under the hood**. On `main`, show how protected infrastructure can still hand readable synthetic PII between authorized runtimes and retain conventional operator-custodied logs. In the `weilliptic` deployment, show the same hops as TCrypt envelopes with signed, linked receipts, then run the same controlled tamper challenge.
+2. Open **Decision workspace** as Maya Chen and run underwriting. Show the six persisted specialist runs, three-bureau representative score, deterministic `75.00%` LTV and DTI, five policy findings, current AUS-style output, and the decision agent stopping at human authority.
+3. Switch to **Decision agent** and show that the server rejects a final determination. Switch to senior underwriter Robert Ellis, review the pinned versions and condition, then commit the human conditional approval. The action cannot commit until its synchronous fail-closed receipt verifies.
+4. Open **Evidence graph**. Traverse the stored path from restricted source commitments through verified claims, calculations and policy, the model output, recommendation, human determination, domain events, and both receipt signatures. Run the modified-copy, missing-receipt, and broken-link challenges, then create a regulator disclosure package that omits restricted applicant values.
+5. Continue in **Loan pipeline** and call out operational signals across the wider synthetic portfolio: owner, stage, condition count, approvals, compliance SLA, and lock exposure.
+6. In **Compliance**, show TRID and valuation clocks, changed-circumstance review, rate lock, pre-funding/post-close QC, HMDA, UCD, ULDD, saleability, and servicing readiness.
+7. Finish in **Under the hood**. On `main`, show how protected infrastructure can still hand readable synthetic PII between authorized runtimes and retain conventional operator-custodied logs. In the future `weilliptic` deployment, the same real workflow—not UI fixtures—must use TCrypt envelopes and externally issued Weilliptic receipts.
 
 For the two-browser presentation, use the exact commands and narration in the [dual-instance video demo runbook](docs/video-demo-runbook.md).
 
@@ -104,6 +106,14 @@ For the two-browser presentation, use the exact commands and narration in the [d
 | `GET` | `/api/applications/{id}/submission` | Borrower/operator submission workspace; requires `X-Apta-Principal-Id` |
 | `POST` | `/api/applications/{id}/submission` | Idempotent borrower submission; requires principal, expected-version, idempotency, and correlation headers |
 | `POST` | `/api/applications/{id}/submission/receipt/reconcile` | Authorized operator receipt reconciliation |
+| `GET` | `/api/applications/{id}/underwriting` | Authorized underwriting workspace with persisted analysis and determination |
+| `POST` | `/api/applications/{id}/underwriting/evaluate` | Idempotent bounded-agent evaluation against an expected aggregate version |
+| `POST` | `/api/applications/{id}/underwriting/determine` | Authorized human determination; overrides require senior authority and final receipt is fail-closed |
+| `POST` | `/api/applications/{id}/underwriting/receipt/reconcile` | Authorized recommendation-receipt reconciliation |
+| `GET` | `/api/applications/{id}/evidence-graph` | PII-withheld graph projected from stored decision lineage |
+| `POST` | `/api/applications/{id}/evidence-graph/verify` | Persist a live graph verification result |
+| `POST` | `/api/applications/{id}/evidence-graph/challenge` | Persist a non-mutating tamper, missing-receipt, or broken-link challenge result |
+| `POST` | `/api/applications/{id}/evidence-graph/disclosures` | Create a persisted purpose-bound selective-disclosure package |
 | `POST` | `/api/applications/{id}/run` | Concurrent deterministic constellation replay |
 | `POST` | `/api/applications/{id}/approvals` | Versioned human approval command |
 | `GET` | `/api/events` | Redacted SSE event stream |

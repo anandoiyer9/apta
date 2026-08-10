@@ -17,9 +17,11 @@ use sqlx::{PgPool, Row};
 use thiserror::Error;
 use tokio::sync::RwLock;
 
+mod evidence_graph;
 mod submission;
 mod underwriting;
 
+pub use evidence_graph::EvidenceGraphRepository;
 pub use submission::{SubmissionRepository, synthetic_submission_draft};
 pub use underwriting::{UnderwritingRepository, synthetic_underwriting_source};
 
@@ -61,6 +63,8 @@ pub enum StorageError {
     UnderwritingStateConflict(String),
     #[error("underwriting persistence integrity error: {0}")]
     UnderwritingIntegrity(String),
+    #[error("evidence graph persistence integrity error: {0}")]
+    EvidenceGraphIntegrity(String),
 }
 
 #[async_trait]
@@ -81,12 +85,12 @@ pub trait CaseRepository: Send + Sync {
 pub type DynCaseRepository = Arc<dyn CaseRepository>;
 
 pub trait MortgageRepository:
-    CaseRepository + SubmissionRepository + UnderwritingRepository
+    CaseRepository + SubmissionRepository + UnderwritingRepository + EvidenceGraphRepository
 {
 }
 
 impl<T> MortgageRepository for T where
-    T: CaseRepository + SubmissionRepository + UnderwritingRepository
+    T: CaseRepository + SubmissionRepository + UnderwritingRepository + EvidenceGraphRepository
 {
 }
 
@@ -97,6 +101,7 @@ pub struct MemoryCaseRepository {
     receipts: RwLock<BTreeMap<String, ReceiptRecord>>,
     submission_state: RwLock<submission::MemorySubmissionState>,
     pub(crate) underwriting_state: RwLock<underwriting::MemoryUnderwritingState>,
+    pub(crate) evidence_graph_state: RwLock<evidence_graph::MemoryEvidenceGraphState>,
 }
 
 impl MemoryCaseRepository {
@@ -110,6 +115,7 @@ impl MemoryCaseRepository {
             receipts: RwLock::new(BTreeMap::new()),
             submission_state: RwLock::new(submission::MemorySubmissionState::seeded()),
             underwriting_state: RwLock::new(underwriting::MemoryUnderwritingState::seeded()),
+            evidence_graph_state: RwLock::new(evidence_graph::MemoryEvidenceGraphState::default()),
         }
     }
 

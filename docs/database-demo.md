@@ -30,18 +30,20 @@ schemas are:
   project checks.
 - `apta_documents` — document inventory, versions, extraction jobs, and
   field-level provenance.
-- `apta_decisioning` — product policy, pricing, AUS results, decisions, reasons,
-  and conditions.
+- `apta_decisioning` — immutable decision inputs, verified facts, deterministic
+  calculations, product policy findings, AUS-style outputs, agent
+  recommendations, human determinations, stable reasons, and conditions.
 - `apta_agent` — agent definitions, workflow steps, real run records, tool calls,
   handoffs, and human-authority tasks.
 - `apta_compliance` — ECOA/FCRA/TRID/HMDA/privacy checks and fair-lending review.
-- `apta_evidence` — evidence manifests, lineage, conventional execution records,
-  and handoff protection metadata.
+- `apta_evidence` — frozen evidence manifests, lineage, receipt lifecycle,
+  graph-verification runs, selective-disclosure packages, conventional execution
+  records, and handoff protection metadata.
 - `apta_demo` — presentation-friendly read-only views.
 
-The `public` schema contains the compatibility snapshot/document tables currently
-used by the Rust API. The normalized operational records are joined through the
-same `app_demo_00N` application identifiers.
+The `public` schema retains compatibility portfolio snapshots and document bytes.
+The live `APT-10502` submission, underwriting, human determination, and evidence
+graph use the normalized `apta_*` schemas transactionally.
 
 ## Start Apta against PostgreSQL
 
@@ -62,6 +64,12 @@ NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8310 npm run dev -- --port 4310
 ```
 
 Open `http://localhost:4310`.
+
+For a clean end-to-end run, open **Application intake**, submit `APT-10502`,
+continue to **Decision workspace**, run the specialist evaluation, switch to
+Robert Ellis to issue the human determination, and finish in **Evidence graph**.
+The seeded local row intentionally starts at `application_in_progress` so every
+material record shown in that demonstration is created by the live actions.
 
 ## Useful DBeaver demo queries
 
@@ -186,6 +194,64 @@ SELECT
     updated_at
 FROM apta_evidence.receipt_records
 ORDER BY created_at DESC;
+```
+
+The live underwriting layers for `APT-10502`:
+
+```sql
+SELECT 'verified_fact' AS layer, fact_code AS artifact, fact_status AS status,
+       fact_commitment_sha256 AS commitment, verified_by AS principal
+FROM apta_decisioning.verified_facts
+WHERE application_id = 'app_submit_001'
+UNION ALL
+SELECT 'calculation', calculation_code, result_integer::text,
+       calculation_commitment_sha256, calculation_version
+FROM apta_decisioning.calculation_results
+WHERE application_id = 'app_submit_001'
+UNION ALL
+SELECT 'policy', finding_code, finding_result,
+       evaluation_commitment_sha256, policy_bundle_version
+FROM apta_decisioning.policy_evaluations
+WHERE application_id = 'app_submit_001'
+ORDER BY layer, artifact;
+```
+
+Agent recommendation and accountable human determination:
+
+```sql
+SELECT r.recommendation_id,
+       r.recommended_outcome,
+       r.agent_code,
+       r.policy_bundle_version,
+       r.model_manifest_version,
+       h.determination_id,
+       h.outcome AS human_outcome,
+       h.authority_snapshot -> 'principal' ->> 'id' AS human_principal,
+       h.override_applied,
+       rr.receipt_id,
+       rr.verification_result ->> 'verified' AS receipt_verified
+FROM apta_decisioning.agent_recommendations r
+JOIN apta_decisioning.human_determinations h
+  ON h.recommendation_id = r.recommendation_id
+JOIN apta_evidence.receipt_records rr
+  ON rr.decision_id = h.decision_id
+WHERE r.application_id = 'app_submit_001';
+```
+
+Evidence-graph verification and selective-disclosure history:
+
+```sql
+SELECT verification_run_id, challenge_mode, verification_status,
+       node_count, edge_count, failures, graph_commitment_sha256, checked_at
+FROM apta_evidence.graph_verification_runs
+WHERE application_id = 'app_submit_001'
+ORDER BY checked_at;
+
+SELECT disclosure_id, purpose, recipient, disclosed_node_ids,
+       omitted_node_count, package_commitment_sha256, created_at
+FROM apta_evidence.selective_disclosure_packages
+WHERE application_id = 'app_submit_001'
+ORDER BY created_at;
 ```
 
 On `main`, `provider_code = 'mock-local'` is deterministic test infrastructure.

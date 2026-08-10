@@ -1,10 +1,10 @@
 # Delivery roadmap
 
-## Reference implementation status — July 2026
+## Reference implementation status — August 2026
 
-The repository now delivers the first banker-facing synthetic vertical slice. Implemented capabilities include the Rust state machine and typed domain, concurrent scripted specialists, deterministic replay and invalidation, evidence/condition/deadline/AUS objects, versioned human approval with authority and separation-of-duties checks, PostgreSQL snapshots and document bytes, append-only safe audit events, Axum REST/SSE, and all seven workbench views.
+The repository now delivers a database-backed application-submission and underwriting-decision vertical slice. Implemented capabilities include immutable submission versions, transactional event/outbox records, bounded credit/capacity/collateral/policy/AUS/decision tasks, deterministic mortgage calculations, separately persisted agent recommendation and human determination, stable denial reasons, elevated overrides, provider-independent receipts, and a stored-lineage evidence explorer with verification, audit challenges, and selective disclosure.
 
-The remaining phases below describe the work required to turn the reference demo into an institution-controlled pilot or production system. In particular, the repository does not yet include a real LOS, DU/LPA, bureau, verification, pricing, document-model, SSO/KMS, WORM archive, or customer-data connection. Those boundaries are intentionally scripted or represented by interfaces and synthetic records.
+The remaining phases below describe the work required to turn the reference demo into an institution-controlled pilot or production system. In particular, the repository does not yet include a real LOS, DU/LPA, bureau, verification, pricing, document-model, SSO/KMS, WORM archive, or customer-data connection. The current specialist implementations are typed deterministic Rust and synthetic provider adapters; they perform real persisted work but do not claim live vendor or production model integrations.
 
 ## Recommended first vertical slice
 
