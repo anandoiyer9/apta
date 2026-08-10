@@ -5,11 +5,11 @@ use apta_domain::{
     ApprovalRequirement, ApprovalStatus, AuthoritySnapshot, CommitmentRef, DataClassification,
     DecisionFactor, Disposition, EvidenceRef, PortfolioMetrics, PortfolioView, PrincipalRef,
     PrincipalType, ReceiptFailurePolicy, ReceiptHandling, ReceiptRecord, ReceiptRequest,
-    ReceiptSubject, TimelineEvent, TrustError, VerificationResult, VerificationStatus, WorkStatus,
-    WorkflowRunResult, WorkflowSnapshot, WorkflowStage, canonical_commitment,
-    canonical_evidence_commitment,
+    ReceiptSubject, SubmissionValidationError, TimelineEvent, TrustError, VerificationResult,
+    VerificationStatus, WorkStatus, WorkflowRunResult, WorkflowSnapshot, WorkflowStage,
+    canonical_commitment, canonical_evidence_commitment,
 };
-use apta_storage::{DynCaseRepository, StorageError};
+use apta_storage::{DynMortgageRepository, StorageError};
 use async_trait::async_trait;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,7 @@ use thiserror::Error;
 use tokio::{sync::broadcast, task::JoinSet, time::Duration};
 
 mod receipts;
+mod submission;
 
 pub use receipts::{
     DynReceiptProvider, MockReceiptProvider, ReceiptProvider, ReceiptProviderError,
@@ -161,22 +162,28 @@ pub enum OrchestratorError {
     Agent(String),
     #[error("receipt contract error: {0}")]
     Trust(#[from] TrustError),
+    #[error("application submission validation failed: {0}")]
+    SubmissionValidation(#[from] SubmissionValidationError),
+    #[error("principal is not authorized to reconcile this receipt")]
+    ReceiptReconciliationForbidden,
+    #[error("receipt in state {0:?} does not require reconciliation")]
+    ReceiptNotReconciliable(apta_domain::ReceiptStatus),
 }
 
 #[derive(Clone)]
 pub struct LoanEngine {
-    repository: DynCaseRepository,
+    repository: DynMortgageRepository,
     receipt_provider: DynReceiptProvider,
     events: broadcast::Sender<TimelineEvent>,
 }
 
 impl LoanEngine {
-    pub fn new(repository: DynCaseRepository) -> Self {
+    pub fn new(repository: DynMortgageRepository) -> Self {
         Self::with_receipt_provider(repository, Arc::new(MockReceiptProvider::new()))
     }
 
     pub fn with_receipt_provider(
-        repository: DynCaseRepository,
+        repository: DynMortgageRepository,
         receipt_provider: DynReceiptProvider,
     ) -> Self {
         let (events, _) = broadcast::channel(512);

@@ -1,4 +1,10 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use apta_domain::{
     ExecutionReceipt, ReceiptRequest, ReceiptSignature, Sha256Commitment, VerificationResult,
@@ -45,22 +51,26 @@ struct MockState {
 
 pub struct MockReceiptProvider {
     state: RwLock<MockState>,
-    issuance_available: bool,
+    issuance_available: AtomicBool,
 }
 
 impl MockReceiptProvider {
     pub fn new() -> Self {
         Self {
             state: RwLock::new(MockState::default()),
-            issuance_available: true,
+            issuance_available: AtomicBool::new(true),
         }
     }
 
     pub fn unavailable() -> Self {
         Self {
             state: RwLock::new(MockState::default()),
-            issuance_available: false,
+            issuance_available: AtomicBool::new(false),
         }
+    }
+
+    pub fn set_issuance_available(&self, available: bool) {
+        self.issuance_available.store(available, Ordering::SeqCst);
     }
 }
 
@@ -115,7 +125,7 @@ impl ReceiptProvider for MockReceiptProvider {
         &self,
         request: &ReceiptRequest,
     ) -> Result<ExecutionReceipt, ReceiptProviderError> {
-        if !self.issuance_available {
+        if !self.issuance_available.load(Ordering::SeqCst) {
             return Err(ReceiptProviderError::Unavailable);
         }
         request

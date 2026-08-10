@@ -17,6 +17,10 @@ use sqlx::{PgPool, Row};
 use thiserror::Error;
 use tokio::sync::RwLock;
 
+mod submission;
+
+pub use submission::{SubmissionRepository, synthetic_submission_draft};
+
 #[derive(Debug, Error)]
 pub enum StorageError {
     #[error("case {0} was not found")]
@@ -31,6 +35,18 @@ pub enum StorageError {
     ReceiptConflict(String),
     #[error("receipt record contains unknown {field} value {value}")]
     InvalidReceiptRecord { field: &'static str, value: String },
+    #[error("submission application {0} was not found")]
+    SubmissionNotFound(String),
+    #[error("principal is not authorized for submission application {0}")]
+    SubmissionUnauthorized(String),
+    #[error("submission version conflict: expected {expected}, current {current}")]
+    SubmissionVersionConflict { expected: u64, current: u64 },
+    #[error("idempotency key conflicts with a different submission command")]
+    SubmissionIdempotencyConflict,
+    #[error("application cannot be submitted from state {0}")]
+    SubmissionStateConflict(String),
+    #[error("submission persistence integrity error: {0}")]
+    SubmissionIntegrity(String),
 }
 
 #[async_trait]
@@ -50,9 +66,16 @@ pub trait CaseRepository: Send + Sync {
 
 pub type DynCaseRepository = Arc<dyn CaseRepository>;
 
+pub trait MortgageRepository: CaseRepository + SubmissionRepository {}
+
+impl<T> MortgageRepository for T where T: CaseRepository + SubmissionRepository {}
+
+pub type DynMortgageRepository = Arc<dyn MortgageRepository>;
+
 pub struct MemoryCaseRepository {
     cases: RwLock<BTreeMap<String, ApplicationDetail>>,
     receipts: RwLock<BTreeMap<String, ReceiptRecord>>,
+    submission_state: RwLock<submission::MemorySubmissionState>,
 }
 
 impl MemoryCaseRepository {
@@ -64,7 +87,17 @@ impl MemoryCaseRepository {
         Self {
             cases: RwLock::new(cases),
             receipts: RwLock::new(BTreeMap::new()),
+            submission_state: RwLock::new(submission::MemorySubmissionState::seeded()),
         }
+    }
+
+    /// Test/demo constructor for exercising validation failures without mutating a
+    /// committed submission. The supplied draft remains synthetic and in-memory.
+    pub fn with_submission_draft(draft: apta_domain::SubmissionDraft) -> Self {
+        let mut repository = Self::seeded();
+        repository.submission_state =
+            RwLock::new(submission::MemorySubmissionState::from_draft(draft));
+        repository
     }
 }
 
@@ -101,6 +134,7 @@ impl CaseRepository for MemoryCaseRepository {
 
     async fn upsert_receipt_record(&self, record: ReceiptRecord) -> Result<(), StorageError> {
         let request_id = record.request.request_id.clone();
+        let submission_receipt = record.clone();
         let mut receipts = self.receipts.write().await;
         if let Some(existing) = receipts.get(&request_id)
             && existing.request_commitment != record.request_commitment
@@ -108,6 +142,11 @@ impl CaseRepository for MemoryCaseRepository {
             return Err(StorageError::ReceiptConflict(request_id));
         }
         receipts.insert(request_id, record);
+        drop(receipts);
+        self.submission_state
+            .write()
+            .await
+            .update_receipt(&submission_receipt);
         Ok(())
     }
 
@@ -120,7 +159,7 @@ impl CaseRepository for MemoryCaseRepository {
 }
 
 pub struct PostgresCaseRepository {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
 }
 
 impl PostgresCaseRepository {

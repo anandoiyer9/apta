@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod submission;
 mod trust;
 
+pub use submission::*;
 pub use trust::*;
 
 /// Opaque business identifier. Raw applicant PII must never be embedded in it.

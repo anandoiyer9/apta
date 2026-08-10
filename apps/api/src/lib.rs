@@ -1,17 +1,17 @@
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
-use apta_domain::ApprovalCommand;
+use apta_domain::{ApprovalCommand, SubmitApplicationCommand};
 use apta_orchestrator::{LoanEngine, OrchestratorError};
-use apta_storage::{DynCaseRepository, MemoryCaseRepository, PostgresCaseRepository};
+use apta_storage::{DynMortgageRepository, MemoryCaseRepository, PostgresCaseRepository};
 use async_stream::stream;
 use axum::{
     Json, Router,
     extract::{Path, State},
-    http::{HeaderValue, Method, StatusCode},
+    http::{HeaderMap, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response, sse::Event, sse::KeepAlive, sse::Sse},
     routing::{get, post},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
@@ -23,7 +23,7 @@ struct AppState {
 
 pub async fn engine_from_environment()
 -> Result<(Arc<LoanEngine>, &'static str), Box<dyn std::error::Error>> {
-    let (repository, persistence_mode): (DynCaseRepository, &'static str) =
+    let (repository, persistence_mode): (DynMortgageRepository, &'static str) =
         match std::env::var("DATABASE_URL") {
             Ok(database_url) => (
                 Arc::new(PostgresCaseRepository::connect(&database_url).await?),
@@ -49,6 +49,14 @@ pub fn app(engine: Arc<LoanEngine>, persistence_mode: &'static str) -> Router {
         .route("/api/platform", get(platform))
         .route("/api/portfolio", get(portfolio))
         .route("/api/applications/{id}", get(application))
+        .route(
+            "/api/applications/{id}/submission",
+            get(submission_workspace).post(submit_application),
+        )
+        .route(
+            "/api/applications/{id}/submission/receipt/reconcile",
+            post(reconcile_submission_receipt),
+        )
         .route("/api/applications/{id}/run", post(run_workflow))
         .route("/api/applications/{id}/approvals", post(decide_approval))
         .route("/api/events", get(events))
@@ -120,6 +128,90 @@ async fn application(
     )?))
 }
 
+async fn submission_workspace(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?;
+    Ok(Json(serde_json::to_value(
+        state.engine.submission_workspace(&id, principal_id).await?,
+    )?))
+}
+
+#[derive(Deserialize)]
+struct SubmitApplicationBody {
+    consent_attestation: bool,
+}
+
+async fn submit_application(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<SubmitApplicationBody>,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?.to_string();
+    let idempotency_key = required_header(&headers, "idempotency-key")?.to_string();
+    let correlation_id = required_header(&headers, "x-correlation-id")?.to_string();
+    let expected_version = required_header(&headers, "x-apta-expected-version")?
+        .parse::<u64>()
+        .map_err(|_| {
+            ApiError::bad_request(
+                "invalid_expected_version",
+                "X-Apta-Expected-Version must be an unsigned integer",
+            )
+        })?;
+    let status = state
+        .engine
+        .submit_application(SubmitApplicationCommand {
+            application_id: id,
+            principal_id,
+            expected_version,
+            idempotency_key,
+            correlation_id,
+            consent_attestation: body.consent_attestation,
+            submitted_at: chrono::Utc::now(),
+        })
+        .await?;
+    Ok(Json(serde_json::to_value(status)?))
+}
+
+async fn reconcile_submission_receipt(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?;
+    let workspace = state.engine.submission_workspace(&id, principal_id).await?;
+    let submission_id = workspace
+        .latest_submission
+        .as_ref()
+        .map(|submission| submission.submission_id.as_str())
+        .ok_or_else(|| ApiError {
+            status: StatusCode::NOT_FOUND,
+            code: "submission_not_found",
+            message: "application has no committed submission to reconcile".into(),
+        })?;
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .reconcile_submission_receipt(submission_id, principal_id)
+            .await?,
+    )?))
+}
+
+fn required_header<'a>(headers: &'a HeaderMap, name: &'static str) -> Result<&'a str, ApiError> {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| ApiError {
+            status: StatusCode::UNAUTHORIZED,
+            code: "authentication_required",
+            message: format!("required identity/control header {name} is missing or invalid"),
+        })
+}
+
 async fn run_workflow(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -177,13 +269,27 @@ impl From<OrchestratorError> for ApiError {
     fn from(error: OrchestratorError) -> Self {
         let (status, code) = match &error {
             OrchestratorError::Storage(apta_storage::StorageError::NotFound(_))
+            | OrchestratorError::Storage(apta_storage::StorageError::SubmissionNotFound(_))
             | OrchestratorError::ApprovalNotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             OrchestratorError::VersionConflict { .. }
-            | OrchestratorError::ApprovalAlreadyDecided(_) => {
-                (StatusCode::CONFLICT, "version_conflict")
+            | OrchestratorError::ApprovalAlreadyDecided(_)
+            | OrchestratorError::Storage(
+                apta_storage::StorageError::SubmissionVersionConflict { .. }
+                | apta_storage::StorageError::SubmissionIdempotencyConflict
+                | apta_storage::StorageError::SubmissionStateConflict(_),
+            ) => (StatusCode::CONFLICT, "version_conflict"),
+            OrchestratorError::UnauthorizedRole
+            | OrchestratorError::SeparationOfDuties
+            | OrchestratorError::ReceiptReconciliationForbidden
+            | OrchestratorError::Storage(apta_storage::StorageError::SubmissionUnauthorized(_))
+            | OrchestratorError::SubmissionValidation(
+                apta_domain::SubmissionValidationError::UnauthorizedPrincipal,
+            ) => (StatusCode::FORBIDDEN, "approval_forbidden"),
+            OrchestratorError::SubmissionValidation(_) => {
+                (StatusCode::UNPROCESSABLE_ENTITY, "submission_invalid")
             }
-            OrchestratorError::UnauthorizedRole | OrchestratorError::SeparationOfDuties => {
-                (StatusCode::FORBIDDEN, "approval_forbidden")
+            OrchestratorError::ReceiptNotReconciliable(_) => {
+                (StatusCode::CONFLICT, "receipt_not_reconciliable")
             }
             OrchestratorError::Storage(_)
             | OrchestratorError::Agent(_)
@@ -193,6 +299,16 @@ impl From<OrchestratorError> for ApiError {
             status,
             code,
             message: error.to_string(),
+        }
+    }
+}
+
+impl ApiError {
+    fn bad_request(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            code,
+            message: message.into(),
         }
     }
 }
@@ -241,6 +357,29 @@ mod tests {
         http::{Request, StatusCode},
     };
     use tower::ServiceExt;
+
+    fn test_app() -> axum::Router {
+        let engine = Arc::new(LoanEngine::new(Arc::new(MemoryCaseRepository::seeded())));
+        super::app(engine, "test-memory")
+    }
+
+    fn submission_request(
+        idempotency_key: &str,
+        expected_version: u64,
+        principal_id: &str,
+        attestation: bool,
+    ) -> Request<Body> {
+        Request::post("/api/applications/app_submit_001/submission")
+            .header("content-type", "application/json")
+            .header("x-apta-principal-id", principal_id)
+            .header("idempotency-key", idempotency_key)
+            .header("x-correlation-id", format!("correlation:{idempotency_key}"))
+            .header("x-apta-expected-version", expected_version.to_string())
+            .body(Body::from(format!(
+                "{{\"consent_attestation\":{attestation}}}"
+            )))
+            .expect("submission request")
+    }
 
     #[tokio::test]
     async fn health_and_portfolio_are_available() {
@@ -297,5 +436,94 @@ mod tests {
             body["receipt"]["receipt"]["signature"]["algorithm"],
             "mock_sha256_not_a_signature"
         );
+    }
+
+    #[tokio::test]
+    async fn submission_endpoint_requires_server_resolved_identity() {
+        let response = test_app()
+            .oneshot(
+                Request::get("/api/applications/app_submit_001/submission")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+        let response = test_app()
+            .oneshot(submission_request("unauthorized-api", 1, "stranger", true))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn submission_endpoint_validates_attestation_and_optimistic_version() {
+        let response = test_app()
+            .oneshot(submission_request(
+                "missing-attestation-api",
+                1,
+                "borrower_app_submit_001",
+                false,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        let response = test_app()
+            .oneshot(submission_request(
+                "stale-version-api",
+                99,
+                "borrower_app_submit_001",
+                true,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn submission_endpoint_returns_receipt_and_exact_duplicate() {
+        let app = test_app();
+        let first = app
+            .clone()
+            .oneshot(submission_request(
+                "successful-api-submit",
+                1,
+                "borrower_app_submit_001",
+                true,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(first.status(), StatusCode::OK);
+        let first: serde_json::Value = serde_json::from_slice(
+            &to_bytes(first.into_body(), usize::MAX)
+                .await
+                .expect("response body"),
+        )
+        .expect("JSON response");
+        assert_eq!(first["receipt"]["status"], "issued");
+        assert_eq!(first["outbox_status"], "pending");
+        assert_eq!(first["event_type"], "mortgage.application.submitted.v1");
+        assert_eq!(first["idempotent_replay"], false);
+
+        let duplicate = app
+            .oneshot(submission_request(
+                "successful-api-submit",
+                1,
+                "borrower_app_submit_001",
+                true,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(duplicate.status(), StatusCode::OK);
+        let duplicate: serde_json::Value = serde_json::from_slice(
+            &to_bytes(duplicate.into_body(), usize::MAX)
+                .await
+                .expect("response body"),
+        )
+        .expect("JSON response");
+        assert_eq!(duplicate["submission_id"], first["submission_id"]);
+        assert_eq!(duplicate["idempotent_replay"], true);
     }
 }
