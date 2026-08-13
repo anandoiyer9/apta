@@ -317,6 +317,22 @@ pub struct ExecutionReceipt {
     pub occurred_at: DateTime<Utc>,
     pub previous_receipt: Option<String>,
     pub signature: ReceiptSignature,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_proof: Option<ReceiptProviderProof>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ReceiptProviderProof {
+    pub network: String,
+    pub wallet_address: String,
+    pub chain_receipt_id: String,
+    pub block_height: u64,
+    pub batch_id: String,
+    pub transaction_index: usize,
+    pub transaction_status: String,
+    pub creation_time: String,
+    pub transaction_result_sha256: String,
+    pub explorer_url: String,
 }
 
 impl ExecutionReceipt {
@@ -328,6 +344,42 @@ impl ExecutionReceipt {
         validate_safe_reference("signature.algorithm", &self.signature.algorithm)?;
         validate_safe_reference("signature.key_id", &self.signature.key_id)?;
         validate_sha256_hex("signature.value", &self.signature.value)?;
+        if let Some(proof) = &self.provider_proof {
+            validate_safe_reference("provider_proof.network", &proof.network)?;
+            validate_safe_reference("provider_proof.chain_receipt_id", &proof.chain_receipt_id)?;
+            validate_safe_reference(
+                "provider_proof.transaction_status",
+                &proof.transaction_status,
+            )?;
+            validate_sha256_hex(
+                "provider_proof.transaction_result_sha256",
+                &proof.transaction_result_sha256,
+            )?;
+            if proof.wallet_address.is_empty()
+                || proof.wallet_address.len() > 200
+                || !proof
+                    .wallet_address
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric())
+            {
+                return Err(TrustError::UnsafeReference {
+                    field: "provider_proof.wallet_address",
+                });
+            }
+            if proof.batch_id.is_empty()
+                || proof.batch_id.len() > 200
+                || !proof.batch_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(TrustError::UnsafeReference {
+                    field: "provider_proof.batch_id",
+                });
+            }
+            if !proof.explorer_url.starts_with("https://") || proof.explorer_url.len() > 300 {
+                return Err(TrustError::UnsafeReference {
+                    field: "provider_proof.explorer_url",
+                });
+            }
+        }
         if let Some(previous) = &self.previous_receipt {
             validate_safe_reference("previous_receipt", previous)?;
         }

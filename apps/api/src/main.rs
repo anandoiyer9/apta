@@ -10,8 +10,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let (engine, persistence_mode) = engine_from_environment().await?;
-    let app = apta_api::app(engine, persistence_mode);
+    let (engine, persistence_mode, weilliptic, receipt_provider) =
+        engine_from_environment().await?;
+    let app = apta_api::app_with_weilliptic(engine, persistence_mode, weilliptic, receipt_provider);
     let bind = std::env::var("APP_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let listener = TcpListener::bind(&bind).await?;
     tracing::info!(%bind, "Apta mortgage operations control plane listening");

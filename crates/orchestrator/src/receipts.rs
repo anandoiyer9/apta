@@ -182,6 +182,7 @@ impl ReceiptProvider for MockReceiptProvider {
                 key_id: MOCK_KEY_ID.into(),
                 value: String::new(),
             },
+            provider_proof: None,
         };
         receipt.signature.value = mock_signature(&receipt)?;
         receipt
@@ -285,6 +286,8 @@ pub enum ReceiptProviderError {
     IdempotencyConflict,
     #[error("mock provider state is inconsistent")]
     CorruptProviderState,
+    #[error("external receipt provider failed: {0}")]
+    ExternalProvider(String),
 }
 
 impl ReceiptProviderError {
@@ -295,6 +298,7 @@ impl ReceiptProviderError {
             Self::InvalidReceipt(_) => "invalid_receipt",
             Self::IdempotencyConflict => "receipt_idempotency_conflict",
             Self::CorruptProviderState => "receipt_provider_state_error",
+            Self::ExternalProvider(_) => "receipt_provider_failure",
         }
     }
 }

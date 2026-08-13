@@ -2,11 +2,15 @@ use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use apta_domain::{
     ApprovalCommand, EvidenceChallengeCommand, EvidenceChallengeMode, HumanDeterminationCommand,
-    RunUnderwritingCommand, SelectiveDisclosureCommand, SubmitApplicationCommand,
+    RunUnderwritingCommand, SelectiveDisclosureCommand, Sha256Commitment, SubmitApplicationCommand,
     UnderwritingOutcome,
 };
 use apta_orchestrator::{LoanEngine, OrchestratorError};
 use apta_storage::{DynMortgageRepository, MemoryCaseRepository, PostgresCaseRepository};
+use apta_weilliptic::{
+    HumanDecisionInput, LiveError, MortgageFlowInput, TcryptHandoffInput,
+    WeillipticReceiptProvider, WeillipticRuntime,
+};
 use async_stream::stream;
 use axum::{
     Json, Router,
@@ -23,10 +27,19 @@ use tower_http::{cors::CorsLayer, trace::TraceLayer};
 struct AppState {
     engine: Arc<LoanEngine>,
     persistence_mode: &'static str,
+    weilliptic: Arc<WeillipticRuntime>,
+    weilliptic_receipts: Arc<WeillipticReceiptProvider>,
 }
 
-pub async fn engine_from_environment()
--> Result<(Arc<LoanEngine>, &'static str), Box<dyn std::error::Error>> {
+pub async fn engine_from_environment() -> Result<
+    (
+        Arc<LoanEngine>,
+        &'static str,
+        Arc<WeillipticRuntime>,
+        Arc<WeillipticReceiptProvider>,
+    ),
+    Box<dyn std::error::Error>,
+> {
     let (repository, persistence_mode): (DynMortgageRepository, &'static str) =
         match std::env::var("DATABASE_URL") {
             Ok(database_url) => (
@@ -35,13 +48,39 @@ pub async fn engine_from_environment()
             ),
             Err(_) => (Arc::new(MemoryCaseRepository::seeded()), "memory-demo"),
         };
-    Ok((Arc::new(LoanEngine::new(repository)), persistence_mode))
+    let receipt_provider = Arc::new(WeillipticReceiptProvider::from_environment());
+    let engine = Arc::new(LoanEngine::with_receipt_provider(
+        repository,
+        receipt_provider.clone(),
+    ));
+    Ok((
+        engine,
+        persistence_mode,
+        Arc::new(WeillipticRuntime::from_environment()),
+        receipt_provider,
+    ))
 }
 
 pub fn app(engine: Arc<LoanEngine>, persistence_mode: &'static str) -> Router {
+    app_with_weilliptic(
+        engine,
+        persistence_mode,
+        Arc::new(WeillipticRuntime::unconfigured()),
+        Arc::new(WeillipticReceiptProvider::unconfigured()),
+    )
+}
+
+pub fn app_with_weilliptic(
+    engine: Arc<LoanEngine>,
+    persistence_mode: &'static str,
+    weilliptic: Arc<WeillipticRuntime>,
+    weilliptic_receipts: Arc<WeillipticReceiptProvider>,
+) -> Router {
     let state = AppState {
         engine,
         persistence_mode,
+        weilliptic,
+        weilliptic_receipts,
     };
     let cors = CorsLayer::new()
         .allow_origin(allowed_browser_origins())
@@ -51,6 +90,23 @@ pub fn app(engine: Arc<LoanEngine>, persistence_mode: &'static str) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .route("/api/platform", get(platform))
+        .route("/api/weilliptic/status", get(weilliptic_status))
+        .route(
+            "/api/applications/{id}/weilliptic/handoffs",
+            post(protect_agent_handoffs),
+        )
+        .route(
+            "/api/applications/{id}/weilliptic/cerebrum/start",
+            post(start_cerebrum_flow),
+        )
+        .route(
+            "/api/applications/{id}/weilliptic/cerebrum/resume",
+            post(resume_cerebrum_flow),
+        )
+        .route(
+            "/api/applications/{id}/weilliptic/cerebrum/{flow_id}",
+            get(cerebrum_context),
+        )
         .route("/api/portfolio", get(portfolio))
         .route("/api/applications/{id}", get(application))
         .route(
@@ -146,6 +202,192 @@ async fn platform() -> Json<Value> {
         "voice_features": false,
         "autonomous_credit_decisions": false
     }))
+}
+
+async fn weilliptic_status(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({
+        "mode": "weilliptic",
+        "sandbox_fallback": false,
+        "receipts": state.weilliptic_receipts.status(),
+        "runtime": state.weilliptic.status(),
+    }))
+}
+
+async fn protect_agent_handoffs(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let application = state.engine.application(&id).await?;
+    let metric = |label: &str| {
+        application
+            .calculations
+            .iter()
+            .find(|metric| metric.label.eq_ignore_ascii_case(label))
+            .map(|metric| metric.value.clone())
+            .unwrap_or_else(|| "not_available".into())
+    };
+    let inputs = vec![
+        TcryptHandoffInput {
+            sequence: 1,
+            from_agent: "application_intake_agent".into(),
+            to_agent: "credit_agent".into(),
+            purpose: "credit_profile.request".into(),
+            protected_fields: vec!["applicant".into(), "ssn".into(), "fico".into()],
+            payload: json!({
+                "applicant": application.borrower.display_name,
+                "ssn": application.borrower.ssn_masked,
+                "fico": application.borrower.fico,
+                "application_ref": application.summary.id.0,
+            }),
+        },
+        TcryptHandoffInput {
+            sequence: 2,
+            from_agent: "document_agent".into(),
+            to_agent: "income_agent".into(),
+            purpose: "income_evidence.verify".into(),
+            protected_fields: vec!["employer".into(), "income_evidence".into()],
+            payload: json!({
+                "employer": application.borrower.employment,
+                "income_evidence": application.evidence.iter().find(|item| item.label.to_ascii_lowercase().contains("income")).map(|item| item.normalized_value.clone()).unwrap_or_else(|| "restricted_income_fact".into()),
+                "evidence_refs": application.evidence.iter().filter(|item| item.label.to_ascii_lowercase().contains("income")).map(|item| item.id.clone()).collect::<Vec<_>>(),
+            }),
+        },
+        TcryptHandoffInput {
+            sequence: 3,
+            from_agent: "credit_agent".into(),
+            to_agent: "decision_agent".into(),
+            purpose: "credit_eligibility.evaluate".into(),
+            protected_fields: vec!["fico".into(), "dti".into(), "ltv".into()],
+            payload: json!({
+                "fico": application.borrower.fico,
+                "dti": metric("Debt-to-income ratio"),
+                "ltv": metric("Loan-to-value ratio"),
+                "policy_version": application.versions.policy,
+            }),
+        },
+        TcryptHandoffInput {
+            sequence: 4,
+            from_agent: "appraisal_agent".into(),
+            to_agent: "actuarial_pricing_agent".into(),
+            purpose: "collateral_pricing.evaluate".into(),
+            protected_fields: vec!["property".into(), "appraised_value_cents".into()],
+            payload: json!({
+                "property": application.property.address_masked,
+                "appraised_value_cents": application.property.appraised_value_cents,
+                "market": application.property.market,
+                "property_type": application.property.property_type,
+            }),
+        },
+    ];
+
+    let mut protected = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        protected.push(state.weilliptic.protect_handoff(input).await?);
+    }
+    Ok(Json(json!({
+        "application_id": id,
+        "protected_handoffs": protected,
+        "status": "live_verified",
+    })))
+}
+
+async fn start_cerebrum_flow(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let application = state.engine.application(&id).await?;
+    let flow_id = format!(
+        "apta:{}:decision:v{}",
+        application.summary.id.0, application.decision.decision_version
+    );
+    let evidence_manifest_sha256 = Sha256Commitment::from_bytes(
+        application
+            .versions
+            .evidence_manifest_sha256_short
+            .as_bytes(),
+    )
+    .to_string();
+    let approval_request_ref = application
+        .approvals
+        .iter()
+        .find(|approval| matches!(approval.status, apta_domain::ApprovalStatus::Pending))
+        .or_else(|| application.approvals.first())
+        .map(|approval| approval.id.clone())
+        .unwrap_or_else(|| format!("approval:{}", application.summary.id.0));
+    let transition = state
+        .weilliptic
+        .start_mortgage_flow(MortgageFlowInput {
+            flow_id,
+            application_ref: application.summary.id.0,
+            decision_version: application.decision.decision_version,
+            workflow_version: application.versions.workflow,
+            policy_version: application.versions.policy,
+            evidence_manifest_sha256,
+            approval_request_ref,
+        })
+        .await?;
+    Ok(Json(serde_json::to_value(transition)?))
+}
+
+#[derive(Deserialize)]
+struct ResumeCerebrumBody {
+    flow_id: String,
+    decision: String,
+    reviewer_ref: String,
+    reviewer_role: String,
+    rationale_sha256: String,
+    decided_at: String,
+}
+
+async fn resume_cerebrum_flow(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<ResumeCerebrumBody>,
+) -> Result<Json<Value>, ApiError> {
+    if !body.flow_id.contains(&id) {
+        return Err(ApiError::bad_request(
+            "flow_application_mismatch",
+            "flow identifier does not belong to this application",
+        ));
+    }
+    let application = state.engine.application(&id).await?;
+    let approval_request_ref = application
+        .approvals
+        .iter()
+        .find(|approval| matches!(approval.status, apta_domain::ApprovalStatus::Pending))
+        .or_else(|| application.approvals.first())
+        .map(|approval| approval.id.clone())
+        .unwrap_or_else(|| format!("approval:{}", application.summary.id.0));
+    let transition = state
+        .weilliptic
+        .attach_human_decision_and_resume(
+            &body.flow_id,
+            &HumanDecisionInput {
+                approval_request_ref,
+                decision: body.decision,
+                reviewer_ref: body.reviewer_ref,
+                reviewer_role: body.reviewer_role,
+                rationale_sha256: body.rationale_sha256,
+                decided_at: body.decided_at,
+            },
+        )
+        .await?;
+    Ok(Json(serde_json::to_value(transition)?))
+}
+
+async fn cerebrum_context(
+    State(state): State<AppState>,
+    Path((id, flow_id)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    if !flow_id.contains(&id) {
+        return Err(ApiError::bad_request(
+            "flow_application_mismatch",
+            "flow identifier does not belong to this application",
+        ));
+    }
+    Ok(Json(serde_json::to_value(
+        state.weilliptic.get_context(&flow_id).await?,
+    )?))
 }
 
 async fn portfolio(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
@@ -535,6 +777,26 @@ impl From<OrchestratorError> for ApiError {
             OrchestratorError::Storage(_)
             | OrchestratorError::Agent(_)
             | OrchestratorError::Trust(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
+        };
+        Self {
+            status,
+            code,
+            message: error.to_string(),
+        }
+    }
+}
+
+impl From<LiveError> for ApiError {
+    fn from(error: LiveError) -> Self {
+        let (status, code) = match &error {
+            LiveError::NotConfigured(_) | LiveError::Configuration(_) | LiveError::Wallet(_) => {
+                (StatusCode::SERVICE_UNAVAILABLE, "weilliptic_not_configured")
+            }
+            LiveError::WeilChain(_) => (StatusCode::BAD_GATEWAY, "weilliptic_chain_failure"),
+            LiveError::ContractResult(_) | LiveError::Serialization(_) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "weilliptic_contract_result",
+            ),
         };
         Self {
             status,

@@ -1,4 +1,5 @@
 /target/
+/applets/*/target/
 /.env
 /.idea/
 /.vscode/

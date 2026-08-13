@@ -13,6 +13,7 @@ futures-util.workspace = true
 apta-domain.workspace = true
 apta-orchestrator.workspace = true
 apta-storage.workspace = true
+apta-weilliptic.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

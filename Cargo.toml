@@ -5,6 +5,12 @@ members = [
     "crates/domain",
     "crates/orchestrator",
     "crates/storage",
+    "crates/weilliptic",
+]
+exclude = [
+    "applets/apta_mortgage_step_agent",
+    "vendor/weilliptic-wadk",
+    "vendor/weilliptic-wallet-patched",
 ]
 
 [workspace.package]
@@ -14,6 +20,7 @@ license = "UNLICENSED"
 publish = false
 
 [workspace.dependencies]
+anyhow = "1"
 async-trait = "0.1"
 axum = "0.8"
 async-stream = "0.3"
@@ -22,6 +29,7 @@ futures-util = "0.3"
 apta-domain = { path = "crates/domain" }
 apta-orchestrator = { path = "crates/orchestrator" }
 apta-storage = { path = "crates/storage" }
+apta-weilliptic = { path = "crates/weilliptic" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
