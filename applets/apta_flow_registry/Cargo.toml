@@ -1,0 +1,17 @@
+[package]
+name = "apta-flow-registry"
+version = "0.1.0"
+edition = "2024"
+license = "UNLICENSED"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+weil_macros = { path = "../../vendor/weilliptic-wadk/adk/rust/weil_rs/weil_macros" }
+weil_rs = { path = "../../vendor/weilliptic-wadk/adk/rust/weil_rs" }
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+resolver = "2"

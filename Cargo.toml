@@ -9,6 +9,7 @@ members = [
 ]
 exclude = [
     "applets/apta_mortgage_step_agent",
+    "applets/apta_flow_registry",
     "vendor/weilliptic-wadk",
     "vendor/weilliptic-wallet-patched",
 ]

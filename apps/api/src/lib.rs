@@ -297,7 +297,7 @@ async fn start_cerebrum_flow(
 ) -> Result<Json<Value>, ApiError> {
     let application = state.engine.application(&id).await?;
     let flow_id = format!(
-        "apta:{}:decision:v{}",
+        "apta-{}-decision-v{}",
         application.summary.id.0, application.decision.decision_version
     );
     let evidence_manifest_sha256 = Sha256Commitment::from_bytes(
@@ -923,6 +923,28 @@ mod tests {
                 .expect("response");
             assert_eq!(response.status(), StatusCode::OK);
         }
+    }
+
+    #[tokio::test]
+    async fn unconfigured_weilliptic_status_never_claims_live_proof_or_fallback() {
+        let response = test_app()
+            .oneshot(
+                Request::get("/api/weilliptic/status")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("response body");
+        let body: serde_json::Value = serde_json::from_slice(&body).expect("JSON response");
+        assert_eq!(body["sandbox_fallback"], false);
+        assert_eq!(body["receipts"]["configured"], false);
+        assert_eq!(body["receipts"]["live_verified"], false);
+        assert_eq!(body["runtime"]["cerebrum"]["live_verified"], false);
+        assert_eq!(body["runtime"]["tcrypt"]["live_verified"], false);
     }
 
     #[tokio::test]

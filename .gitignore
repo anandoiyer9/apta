@@ -1,6 +1,7 @@
 /target/
 /applets/*/target/
 /.env
+/.env.weilliptic
 /.idea/
 /.vscode/
 .DS_Store

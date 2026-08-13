@@ -26,7 +26,7 @@ use weil_wallet::{
 
 pub const WADK_SOURCE: &str = "https://github.com/weilliptic-public/wadk";
 pub const WADK_PIN: &str = "f919974d94ada6f42c30b14f87fb5c3827741afd";
-pub const RECEIPT_METHOD: &str = "weil_wallet::WeilClient::audit_with_result";
+pub const RECEIPT_METHOD: &str = "weil_wallet::WeilClient::execute(auditor.audit)";
 pub const TCRYPT_METHOD: &str = "TCrypt::mask / TCrypt::unmask";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -73,6 +73,7 @@ pub struct IntegrationStatus {
 struct LiveConfig {
     wallet_path: PathBuf,
     wallet_format: WalletFormat,
+    audit_contract_id: Option<String>,
     step_agent_contract_id: Option<String>,
     flow_registry_contract_id: Option<String>,
     tcrypt_contract_id: Option<String>,
@@ -104,6 +105,7 @@ impl LiveConfig {
         Some(Self {
             wallet_path: wallet_path.into(),
             wallet_format,
+            audit_contract_id: non_empty_env("WEILLIPTIC_AUDITOR_CONTRACT_ID"),
             step_agent_contract_id: non_empty_env("WEILLIPTIC_STEP_AGENT_CONTRACT_ID"),
             flow_registry_contract_id: non_empty_env("WEILLIPTIC_FLOW_REGISTRY_CONTRACT_ID"),
             tcrypt_contract_id: non_empty_env("WEILLIPTIC_TCRYPT_CONTRACT_ID"),
@@ -346,6 +348,7 @@ fn agent_trace_payload(
 
 struct LiveWeilliptic {
     client: WeilClient,
+    audit_contract: Option<ContractId>,
     wallet_address: String,
     audit_verified: AtomicBool,
     cerebrum_verified: AtomicBool,
@@ -366,6 +369,8 @@ impl LiveWeilliptic {
         let wallet_address = wallet.get_address().to_string();
         let client = WeilClient::new(wallet.clone(), None)
             .map_err(|error| LiveError::Wallet(error.to_string()))?;
+        let audit_contract =
+            configured_contract_id(config.audit_contract_id.as_deref(), "auditor")?;
         let cerebrum = if config.cerebrum_configured() {
             let step_agent = ContractId::new(
                 config
@@ -410,6 +415,7 @@ impl LiveWeilliptic {
             .transpose()?;
         Ok(Self {
             client,
+            audit_contract,
             wallet_address,
             audit_verified: AtomicBool::new(false),
             cerebrum_verified: AtomicBool::new(false),
@@ -425,11 +431,7 @@ impl LiveWeilliptic {
     async fn audit(&self, payload: AgentTracePayload) -> Result<AuditSubmission, LiveError> {
         let serialized = serde_json::to_string(&payload)?;
         let payload_sha256 = sha256_hex(serialized.as_bytes());
-        let result = self
-            .client
-            .audit_with_result(serialized)
-            .await
-            .map_err(|error| LiveError::WeilChain(error.to_string()))?;
+        let result = submit_audit(&self.client, self.audit_contract.as_ref(), serialized).await?;
         let chain = ChainExecution::from_result(&result);
         let chain_receipt_id = format!(
             "{}:{}:{}",
@@ -997,6 +999,44 @@ pub enum LiveError {
     Serialization(#[from] serde_json::Error),
 }
 
+fn configured_contract_id(
+    address: Option<&str>,
+    capability: &str,
+) -> Result<Option<ContractId>, LiveError> {
+    address
+        .map(|address| {
+            ContractId::new(address.to_owned()).map_err(|error| {
+                LiveError::Configuration(format!("invalid {capability} contract id: {error:?}"))
+            })
+        })
+        .transpose()
+}
+
+async fn submit_audit(
+    client: &WeilClient,
+    audit_contract: Option<&ContractId>,
+    log: String,
+) -> Result<TransactionResult, LiveError> {
+    if let Some(contract_id) = audit_contract {
+        let method_args = serde_json::to_string(&json!({ "log": log }))?;
+        return client
+            .execute(
+                contract_id.clone(),
+                "audit".into(),
+                method_args,
+                Some(false),
+                Some(false),
+            )
+            .await
+            .map_err(|error| LiveError::WeilChain(error.to_string()));
+    }
+
+    client
+        .audit_with_result(log)
+        .await
+        .map_err(|error| LiveError::WeilChain(error.to_string()))
+}
+
 fn decode_unit_result(raw: &str) -> Result<(), LiveError> {
     let value: Value = serde_json::from_str(raw)?;
     if let Some(error) = value.get("Err") {
@@ -1057,6 +1097,7 @@ struct ReceiptProviderState {
 /// issuance succeeds only after the official wallet client returns finalized WeilChain evidence.
 pub struct WeillipticReceiptProvider {
     client: Option<WeilClient>,
+    audit_contract: Option<ContractId>,
     wallet_address: Option<String>,
     startup_error: Option<String>,
     live_verified: AtomicBool,
@@ -1067,6 +1108,7 @@ impl WeillipticReceiptProvider {
     pub fn unconfigured() -> Self {
         Self {
             client: None,
+            audit_contract: None,
             wallet_address: None,
             startup_error: None,
             live_verified: AtomicBool::new(false),
@@ -1078,12 +1120,27 @@ impl WeillipticReceiptProvider {
         let Some(config) = LiveConfig::from_environment() else {
             return Self {
                 client: None,
+                audit_contract: None,
                 wallet_address: None,
                 startup_error: Some("WEILLIPTIC_ACCOUNT_FILE is not configured".into()),
                 live_verified: AtomicBool::new(false),
                 state: RwLock::new(ReceiptProviderState::default()),
             };
         };
+        let audit_contract =
+            match configured_contract_id(config.audit_contract_id.as_deref(), "auditor") {
+                Ok(contract) => contract,
+                Err(error) => {
+                    return Self {
+                        client: None,
+                        audit_contract: None,
+                        wallet_address: None,
+                        startup_error: Some(error.to_string()),
+                        live_verified: AtomicBool::new(false),
+                        state: RwLock::new(ReceiptProviderState::default()),
+                    };
+                }
+            };
         match load_wallet(&config).and_then(|wallet| {
             let wallet_address = wallet.get_address().to_string();
             WeilClient::new(wallet, None)
@@ -1092,6 +1149,7 @@ impl WeillipticReceiptProvider {
         }) {
             Ok((client, wallet_address)) => Self {
                 client: Some(client),
+                audit_contract,
                 wallet_address: Some(wallet_address),
                 startup_error: None,
                 live_verified: AtomicBool::new(false),
@@ -1099,6 +1157,7 @@ impl WeillipticReceiptProvider {
             },
             Err(error) => Self {
                 client: None,
+                audit_contract: None,
                 wallet_address: None,
                 startup_error: Some(error.to_string()),
                 live_verified: AtomicBool::new(false),
@@ -1164,10 +1223,12 @@ impl ReceiptProvider for WeillipticReceiptProvider {
             .map_err(|error| ReceiptProviderError::InvalidRequest(error.to_string()))?;
         let audit_payload = String::from_utf8(canonical_request)
             .map_err(|error| ReceiptProviderError::InvalidRequest(error.to_string()))?;
-        let result = client
-            .audit_with_result(audit_payload)
+        let result = submit_audit(client, self.audit_contract.as_ref(), audit_payload)
             .await
-            .map_err(|error| ReceiptProviderError::ExternalProvider(error.to_string()))?;
+            .map_err(|error| {
+                tracing::error!(error = %error, "Weilliptic receipt issuance failed");
+                ReceiptProviderError::ExternalProvider(error.to_string())
+            })?;
         let transaction_result_sha256 = sha256_hex(result.txn_result.as_bytes());
         let chain_material = format!(
             "{}:{}:{}:{}:{}",
@@ -1454,6 +1515,53 @@ mod tests {
         println!(
             "{}",
             serde_json::to_string_pretty(&protected).expect("serialize TCrypt proof")
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "invokes the deployed FlowRegistry; opt in with WEILLIPTIC_LIVE_TEST=1"]
+    async fn live_flow_registry_roundtrip() {
+        assert_eq!(
+            std::env::var("WEILLIPTIC_LIVE_TEST").as_deref(),
+            Ok("1"),
+            "explicit live-test opt-in is required"
+        );
+        let config = LiveConfig::from_environment().expect("wallet configuration");
+        let contract_id = ContractId::new(
+            config
+                .flow_registry_contract_id
+                .as_ref()
+                .expect("WEILLIPTIC_FLOW_REGISTRY_CONTRACT_ID")
+                .clone(),
+        )
+        .expect("valid FlowRegistry contract ID");
+        let client = FlowRegistryClient::new(contract_id, load_wallet(&config).expect("wallet"))
+            .expect("FlowRegistry client");
+        let flow_id = format!("apta-smoke-{}", Utc::now().timestamp_millis());
+        let context = r#"{"step":"human_authority","pii":"excluded"}"#.to_string();
+        let persisted = client
+            .persist_execution_context_with_result(
+                "aptamortgage".into(),
+                flow_id.clone(),
+                context.clone(),
+            )
+            .await
+            .expect("FlowRegistry context persistence succeeds");
+        let loaded = client
+            .get_execution_context("aptamortgage".into(), flow_id.clone())
+            .await
+            .expect("FlowRegistry lookup succeeds");
+        assert_eq!(loaded.as_deref(), Some(context.as_str()));
+        let deleted = client
+            .delete_context_with_result("aptamortgage".into(), flow_id)
+            .await
+            .expect("FlowRegistry context deletion succeeds");
+        println!(
+            "{}",
+            json!({
+                "persist": ChainExecution::from_result(&persisted),
+                "delete": ChainExecution::from_result(&deleted),
+            })
         );
     }
 }
