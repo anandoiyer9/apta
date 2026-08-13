@@ -21,6 +21,7 @@ The banker-facing demo follows **retail conventional purchase** cases across con
 - PostgreSQL JSONB snapshots, append-only safe audit events, and automatic migrations; an in-memory seeded mode runs without infrastructure.
 - Axum REST endpoints and a server-sent-event stream for redacted case activity.
 - A responsive mortgage operations workbench with pipeline, loan workspace, workflow map, evidence graph, approval center, compliance/delivery console, and under-the-hood event wire.
+- On `weilliptic-v2`, a live Weilliptic adapter that issues wallet-authorized WeilChain receipt transactions, protects selected current-case handoffs when an active TCrypt applet is configured, and persists a commitment-only Cerebrum StepAgent pause at human underwriting authority. No local proof fallback is available on this branch.
 - Offline, deterministic synthetic scenarios—no third-party credentials or model spend required.
 - No voice, phone, microphone, audio, speech, or conversational primary-agent surface.
 
@@ -45,6 +46,12 @@ flowchart LR
 ## Run it
 
 Prerequisites: Rust 1.97.1, Node.js 22.13+, and npm. PostgreSQL is optional.
+
+Initialize the pinned WADK submodule after cloning the Weilliptic branch:
+
+```bash
+git submodule update --init --recursive
+```
 
 Terminal 1:
 
@@ -91,9 +98,15 @@ docker compose up --build
 4. Open **Evidence graph**. Traverse the stored path from restricted source commitments through verified claims, calculations and policy, the model output, recommendation, human determination, domain events, and both receipt signatures. Run the modified-copy, missing-receipt, and broken-link challenges, then create a regulator disclosure package that omits restricted applicant values.
 5. Continue in **Loan pipeline** and call out operational signals across the wider synthetic portfolio: owner, stage, condition count, approvals, compliance SLA, and lock exposure.
 6. In **Compliance**, show TRID and valuation clocks, changed-circumstance review, rate lock, pre-funding/post-close QC, HMDA, UCD, ULDD, saleability, and servicing readiness.
-7. Finish in **Under the hood**. On `main`, show how protected infrastructure can still hand readable synthetic PII between authorized runtimes and retain conventional operator-custodied logs. In the future `weilliptic` deployment, the same real workflow—not UI fixtures—must use TCrypt envelopes and externally issued Weilliptic receipts.
+7. Finish in **Under the hood**. On `main`, show how protected infrastructure can still hand readable synthetic PII between authorized runtimes and retain conventional operator-custodied logs. On `weilliptic-v2`, run the same workflow with live TCrypt field protection, a wallet-authorized receipt transaction, and the durable Cerebrum human gate.
 
-For the two-browser presentation, use the exact commands and narration in the [dual-instance video demo runbook](docs/video-demo-runbook.md).
+On `weilliptic-v2`, **Under the hood** is a live evidence workspace rather than a static
+comparison. Its three actions call the Rust API to issue a workflow receipt, TCrypt-protect
+current agent handoffs, and open the durable Cerebrum human gate. Values remain in an
+awaiting state until those external operations return successfully.
+
+For the two-browser presentation, use the exact worktree and port commands in the
+[branch comparison guide](docs/branch-comparison.md).
 
 ## HTTP surface
 
@@ -101,6 +114,7 @@ For the two-browser presentation, use the exact commands and narration in the [d
 | --- | --- | --- |
 | `GET` | `/api/health` | Service and persistence status |
 | `GET` | `/api/platform` | Product boundary and authority principles |
+| `GET` | `/api/weilliptic/status` | Weilliptic SDK pin, configured public contracts, wallet identity, and process-local live-verification state |
 | `GET` | `/api/portfolio` | Pipeline metrics and case summaries |
 | `GET` | `/api/applications/{id}` | Complete synthetic case workspace |
 | `GET` | `/api/applications/{id}/submission` | Borrower/operator submission workspace; requires `X-Apta-Principal-Id` |
@@ -115,6 +129,10 @@ For the two-browser presentation, use the exact commands and narration in the [d
 | `POST` | `/api/applications/{id}/evidence-graph/challenge` | Persist a non-mutating tamper, missing-receipt, or broken-link challenge result |
 | `POST` | `/api/applications/{id}/evidence-graph/disclosures` | Create a persisted purpose-bound selective-disclosure package |
 | `POST` | `/api/applications/{id}/run` | Concurrent deterministic constellation replay |
+| `POST` | `/api/applications/{id}/weilliptic/handoffs` | TCrypt-protect and authorized-edge round-trip-verify four current application handoffs |
+| `POST` | `/api/applications/{id}/weilliptic/cerebrum/start` | Run the mortgage StepAgent and persist its pending human-authority context |
+| `POST` | `/api/applications/{id}/weilliptic/cerebrum/resume` | Attach a human-decision commitment and resume the durable flow |
+| `GET` | `/api/applications/{id}/weilliptic/cerebrum/{flow_id}` | Read the commitment-only persisted Cerebrum context |
 | `POST` | `/api/applications/{id}/approvals` | Versioned human approval command |
 | `GET` | `/api/events` | Redacted SSE event stream |
 
@@ -125,6 +143,10 @@ canonical binding, idempotency, verification, failure status, and provider
 substitution without claiming external finality or legal non-repudiation. See
 [ADR 0002](docs/decisions/0002-receipt-issuance-policy.md).
 
+On `weilliptic-v2`, the same provider-independent receipt contract is fulfilled by
+`weilliptic-weilchain`; issuance completes only after WADK returns finalized transaction
+evidence. See the [live Weilliptic integration guide](docs/weilliptic-live-integration.md).
+
 ## Repository map
 
 ```text
@@ -132,6 +154,8 @@ apps/api/                 Axum HTTP/SSE control plane
 crates/domain/            Mortgage types and explicit state machine
 crates/orchestrator/      Specialist contracts, replay, gates, approvals
 crates/storage/           In-memory and PostgreSQL repositories
+crates/weilliptic/        Live receipt, TCrypt, and Cerebrum adapter
+applets/                  Deployable Apta mortgage StepAgent
 migrations/               PostgreSQL schema migrations
 web/                      Non-voice mortgage operations workbench
 fixtures/synthetic/       Synthetic-only scenario boundary
@@ -144,12 +168,13 @@ docs/                     Architecture, workflow, security, and roadmap
 cargo fmt --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+WEILLIPTIC_LIVE_TEST=1 cargo test -p apta-weilliptic -- --ignored --nocapture
 cd web
 npm test
 npm run lint
 ```
 
-The key design documents are [real-agentic mortgage rebuild](docs/real-agentic-mortgage-rebuild.md), [core demo](docs/core-demo.md), [mortgage workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), [dual-instance video demo](docs/video-demo-runbook.md), and [Charaka lineage](docs/charaka-lineage.md).
+The key design documents are [real-agentic mortgage rebuild](docs/real-agentic-mortgage-rebuild.md), [core demo](docs/core-demo.md), [mortgage workflow](docs/mortgage-workflow.md), [architecture](docs/architecture.md), [security and compliance](docs/security-and-compliance.md), [live Weilliptic integration](docs/weilliptic-live-integration.md), [branch comparison](docs/branch-comparison.md), and [Charaka lineage](docs/charaka-lineage.md).
 
 For the normalized local PostgreSQL schemas, DBeaver connection, verification,
 and presentation queries, see the [Apta database demo guide](docs/database-demo.md).

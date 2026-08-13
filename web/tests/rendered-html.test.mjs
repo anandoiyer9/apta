@@ -41,7 +41,7 @@ test("server-renders the mortgage operations workbench", async () => {
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/i);
 });
 
-test("removes starter assets and keeps the core demo non-voice", async () => {
+test("renders the live Weilliptic evidence controls and keeps the demo non-voice", async () => {
   const [css, page, layout, packageJson] = await Promise.all([
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
@@ -59,11 +59,14 @@ test("removes starter assets and keeps the core demo non-voice", async () => {
   assert.match(page, /Reconcile receipt/);
   assert.match(page, /Evidence graph/);
   assert.match(page, /No specialist can approve/);
-  assert.match(page, /Current architecture/);
-  assert.match(page, /Production pattern today/);
-  assert.match(page, /Airflow task \/ XCom/);
-  assert.match(page, /Plaintext at hop/);
-  assert.match(page, /Copied log remains structurally valid/);
+  assert.match(page, /Weilliptic proof layer/);
+  assert.match(page, /Live Weilliptic proof plane/);
+  assert.match(page, /Issue workflow receipt/);
+  assert.match(page, /Protect live handoffs/);
+  assert.match(page, /Open durable human gate/);
+  assert.match(page, /No chain proof is being simulated/);
+  assert.match(page, /No result claimed before execution/);
+  assert.match(page, /sandbox_fallback: false/);
   assert.doesNotMatch(page, /microphone|speech-to-text|text-to-speech|voice agent/i);
   assert.match(css, /--navy-950/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
