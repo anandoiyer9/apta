@@ -35,6 +35,13 @@ lookup, and deletion round trip on the current pod finalized at blocks `24761` a
 The Apta
 StepAgent resolves this registry by its deployed name, `apta_flow_registry_v2`.
 
+On the 2026-08-13 pod generation, applet-internal cross-contract calls to the registry
+returned a platform `Connection refused` error while direct typed WIDL calls to both
+contracts succeeded. The host adapter therefore performs context persistence and the
+human-decision attachment through `FlowRegistryClient`, then executes the resulting
+commitment-only context through the mortgage StepAgent. Both sides remain real WeilChain
+contract calls; no context or proof is replaced with local state.
+
 The official auditor receipt path was reverified after reprovisioning at block `23114`,
 batch `c661df8f1ba295b8b21fb7e3dfcd2dddc5a907e690468dc8d62d30a2be53682d`.
 TCrypt had not yet been reprovisioned in either advertised pod when this checkpoint was

@@ -707,30 +707,33 @@ impl CerebrumClient {
         decision: &HumanDecisionInput,
     ) -> Result<CerebrumTransition, LiveError> {
         let decision_value = serde_json::to_string(decision)?;
-        let attach_args = json!({
-            "namespace": &self.namespace,
-            "flow_id": flow_id,
-            "key": "human_underwriting_decision",
-            "value": decision_value,
-        });
-        let attach = self
-            .contract
-            .execute(
-                "attach_context".into(),
-                attach_args.to_string(),
-                Some(true),
-                Some(false),
+        let serialized_context = self
+            .flow_registry
+            .get_execution_context(self.namespace.clone(), flow_id.into())
+            .await
+            .map_err(|error| LiveError::WeilChain(error.to_string()))?
+            .ok_or_else(|| LiveError::ContractResult("No execution context found".into()))?;
+        let mut context: ExecutionContext = serde_json::from_str(&serialized_context)?;
+        context
+            .context
+            .insert("human_underwriting_decision".into(), decision_value);
+        let attachment = self
+            .flow_registry
+            .persist_execution_context_with_result(
+                self.namespace.clone(),
+                flow_id.into(),
+                serde_json::to_string(&context)?,
             )
             .await
             .map_err(|error| LiveError::WeilChain(error.to_string()))?;
-        decode_unit_result(&attach.txn_result)?;
-        let context_attachment_chain = ChainExecution::from_result(&attach);
+        let context_attachment_chain = ChainExecution::from_result(&attachment);
 
         let resume_args = json!({
             "namespace": &self.namespace,
             "flow_id": flow_id,
+            "execution_context": context,
         });
-        let (status, context, chain) = self.execute_transition("resume", resume_args).await?;
+        let (status, context, chain) = self.execute_transition("run", resume_args).await?;
         let flow_registry_chain = self.persist_transition(flow_id, &status, &context).await?;
         Ok(CerebrumTransition {
             namespace: self.namespace.clone(),
@@ -1035,17 +1038,6 @@ async fn submit_audit(
         .audit_with_result(log)
         .await
         .map_err(|error| LiveError::WeilChain(error.to_string()))
-}
-
-fn decode_unit_result(raw: &str) -> Result<(), LiveError> {
-    let value: Value = serde_json::from_str(raw)?;
-    if let Some(error) = value.get("Err") {
-        return Err(LiveError::ContractResult(error.to_string()));
-    }
-    if value.get("Ok").is_some() || value.is_null() {
-        return Ok(());
-    }
-    Err(LiveError::ContractResult(raw.into()))
 }
 
 fn decode_contract_result<T: DeserializeOwned>(raw: &str) -> Result<T, LiveError> {
