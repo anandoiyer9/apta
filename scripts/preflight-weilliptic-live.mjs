@@ -103,5 +103,5 @@ console.log(JSON.stringify({
     human_attachment_block: completed.context_attachment_chain.block_height,
     completed_context_block: completed.flow_registry_chain.block_height,
   },
-  note: "Restart the in-memory API before a recorded demo to restore the seeded application state.",
+  note: "Restart the API before a recorded demo to reset process-local proof status and the receipt idempotency cache.",
 }, null, 2));

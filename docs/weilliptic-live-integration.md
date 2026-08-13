@@ -14,14 +14,15 @@ There is no local receipt signer, TCrypt substitute, fabricated chain response, 
 fallback. `GET /api/weilliptic/status` reports a capability as live-verified only after a
 real call succeeds in the current API process.
 
-Current public contracts on the reprovisioned us-west network (verified 2026-08-13):
+Current public contracts on reprovisioned us-west pod
+`POD_83d8d0a1ecd94978afd1c7725580bcbe` (verified 2026-08-13):
 
 | Contract | Address |
 | --- | --- |
-| Official auditor | `aaaaaaz4ywor5tjfpptinaaknd3ssdvn2wbk7hfaouxlazf5piwjn37y64` (normally SDK-resolved) |
-| Apta mortgage StepAgent | `aaaaaaywosxbixznqnzhdf5brbkvy3d4w3s6m7bqmb5ctxr6tvozgwpetm` |
-| Apta FlowRegistry | `aaaaaays4sxkkw5uyaggxyh5v43rfkfywmxmeb6s5hh55kk5gf3pfel72y` |
-| TCrypt | Awaiting Weilliptic platform provisioning on the new pod generation; set `WEILLIPTIC_TCRYPT_CONTRACT_ID` when supplied |
+| Official auditor | `aaaaaa34vnaoz7awnqlufeiddszlsagshs6kxi7n7qnr7nkgiwxgibky5m` (normally SDK-resolved) |
+| Apta mortgage StepAgent | `aaaaaazbus5sfz7sj65s3kfyje7x6h3cgoi4z5me3c6iaubiroool54x3y` |
+| Apta FlowRegistry | `aaaaaaz6gpj4fhca3yj5h3fjmekqh7yhfyjo4ndo4j2wtued73glpjd3c4` |
+| TCrypt | `aaaaaa4vfhlzns5j45jheptzcedljf7ms77svqt7an3xovbks2rn3b5sii` |
 
 The StepAgent's inspected public owner is the address in the supplied `gaccount0.wc`
 export: `d9290afd2aee7943a1250ff256ad5961968767df8cfbbcfeadc9b4907b17f9020c4c9752`.
@@ -30,9 +31,8 @@ The platform FlowRegistry build tested before reprovisioning used the documented
 `namespace:flow_id` composite key, but its collection runtime rejected `:` as reserved.
 This was reproduced directly against both regional deployments on 2026-08-12.
 `applets/apta_flow_registry`
-publishes the same three WIDL methods with a validated `_`-joined key; its live persistence,
-lookup, and deletion round trip on the current pod finalized at blocks `24761` and `24775`.
-The Apta
+publishes the same three WIDL methods with a validated `_`-joined key. Its current direct
+registry smoke test persisted and deleted context at blocks `30435` and `30448`. The Apta
 StepAgent resolves this registry by its deployed name, `apta_flow_registry_v2`.
 
 On the 2026-08-13 pod generation, applet-internal cross-contract calls to the registry
@@ -42,11 +42,17 @@ human-decision attachment through `FlowRegistryClient`, then executes the result
 commitment-only context through the mortgage StepAgent. Both sides remain real WeilChain
 contract calls; no context or proof is replaced with local state.
 
-The official auditor receipt path was reverified after reprovisioning at block `23114`,
-batch `c661df8f1ba295b8b21fb7e3dfcd2dddc5a907e690468dc8d62d30a2be53682d`.
-TCrypt had not yet been reprovisioned in either advertised pod when this checkpoint was
-created. The full preflight therefore remains intentionally fail-closed until an active
-TCrypt address is configured; it never substitutes local encryption or a fabricated proof.
+The current platform generation exposes TCrypt by direct public contract address even
+though `tcrypt` does not resolve through WNS. Apta therefore pins that observed address
+for this generation and still fails closed if the contract call cannot be completed. It
+never substitutes local encryption or a fabricated proof.
+
+The final database-backed preflight on 2026-08-13 reported `all_live_verified`: the audit
+receipt finalized at block `35789` (batch
+`315c328d64a59cae15e4f825c98d94cba49bf720eb2b1760690cd2557ef81dd2`), TCrypt
+protected ten fields across four agent handoffs through twenty mask/unmask calls, the
+StepAgent paused at the human gate with its context at block `35840`, and the human
+attachment and completed-context deletion finalized at blocks `35852` and `35873`.
 
 ## Pinned SDK and bounded compatibility patch
 
@@ -108,6 +114,10 @@ cd /Users/anandr/Documents/GitHub/apta
 ./scripts/demo-weilliptic-live.sh
 ```
 
+The launcher defaults to the populated local `apta` PostgreSQL database at
+`postgres://anandr@127.0.0.1:5432/apta`; override `DATABASE_URL` if the local role or
+server differs.
+
 UI:
 
 ```bash
@@ -124,7 +134,8 @@ node scripts/preflight-weilliptic-live.mjs
 
 Preflight performs real receipt, TCrypt, StepAgent, FlowRegistry, human-context attachment,
 and resume calls. It stops immediately if any capability—including TCrypt—is not configured.
-Restart the in-memory API after preflight to restore the seeded case for a recorded demo.
+Restart the API after preflight to reset its process-local proof status and receipt
+idempotency cache before a recorded demo.
 
 ## Compliance claim boundary
 

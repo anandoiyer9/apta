@@ -229,7 +229,10 @@ impl WeillipticRuntime {
                 live_verified: cerebrum_verified,
                 implementation: "Cerebrum StepAgent run / get_context / attach_context / resume"
                     .into(),
-                detail: if cerebrum_configured {
+                detail: if cerebrum_verified {
+                    "A live StepAgent pause, FlowRegistry persistence, human attachment, and resume completed through the configured contracts."
+                        .into()
+                } else if cerebrum_configured {
                     "Typed client is bound to the configured StepAgent and FlowRegistry contracts."
                         .into()
                 } else {

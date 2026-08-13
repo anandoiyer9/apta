@@ -1,4 +1,11 @@
-use std::{convert::Infallible, sync::Arc, time::Duration};
+use std::{
+    convert::Infallible,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use apta_domain::{
     ApprovalCommand, EvidenceChallengeCommand, EvidenceChallengeMode, HumanDeterminationCommand,
@@ -8,8 +15,9 @@ use apta_domain::{
 use apta_orchestrator::{LoanEngine, OrchestratorError};
 use apta_storage::{DynMortgageRepository, MemoryCaseRepository, PostgresCaseRepository};
 use apta_weilliptic::{
-    HumanDecisionInput, LiveError, MortgageFlowInput, TcryptHandoffInput,
-    WeillipticReceiptProvider, WeillipticRuntime,
+    CapabilityState, HumanDecisionInput, IntegrationMode, IntegrationStatus, LiveError,
+    MortgageFlowInput, ReceiptProviderStatus, TcryptHandoffInput, WeillipticReceiptProvider,
+    WeillipticRuntime,
 };
 use async_stream::stream;
 use axum::{
@@ -29,6 +37,17 @@ struct AppState {
     persistence_mode: &'static str,
     weilliptic: Arc<WeillipticRuntime>,
     weilliptic_receipts: Arc<WeillipticReceiptProvider>,
+}
+
+static FLOW_INSTANCE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn new_mortgage_flow_id(application_id: &str) -> String {
+    let epoch_nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let sequence = FLOW_INSTANCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    format!("apta-{application_id}-run-{epoch_nanos:x}-{sequence:x}")
 }
 
 pub async fn engine_from_environment() -> Result<
@@ -205,12 +224,47 @@ async fn platform() -> Json<Value> {
 }
 
 async fn weilliptic_status(State(state): State<AppState>) -> Json<Value> {
+    let receipts = state.weilliptic_receipts.status();
+    let runtime = synchronized_weilliptic_status(state.weilliptic.status(), &receipts);
     Json(json!({
         "mode": "weilliptic",
         "sandbox_fallback": false,
-        "receipts": state.weilliptic_receipts.status(),
-        "runtime": state.weilliptic.status(),
+        "receipts": receipts,
+        "runtime": runtime,
     }))
+}
+
+fn synchronized_weilliptic_status(
+    mut runtime: IntegrationStatus,
+    receipts: &ReceiptProviderStatus,
+) -> IntegrationStatus {
+    runtime.receipts.live_verified = receipts.live_verified;
+    runtime.receipts.state = if receipts.configured {
+        CapabilityState::Configured
+    } else {
+        CapabilityState::NotConfigured
+    };
+    runtime.receipts.detail = if receipts.live_verified {
+        "At least one signed audit receipt returned WeilChain transaction evidence in this API process."
+            .into()
+    } else if receipts.configured {
+        "Wallet loaded; no audit submission has yet been acknowledged in this API process.".into()
+    } else {
+        "Set WEILLIPTIC_ACCOUNT_FILE to a readable Weilliptic wallet export.".into()
+    };
+    runtime.mode =
+        if receipts.live_verified && runtime.cerebrum.live_verified && runtime.tcrypt.live_verified
+        {
+            IntegrationMode::AllLiveVerified
+        } else if receipts.configured
+            || matches!(runtime.cerebrum.state, CapabilityState::Configured)
+            || matches!(runtime.tcrypt.state, CapabilityState::Configured)
+        {
+            IntegrationMode::PartiallyConfigured
+        } else {
+            IntegrationMode::NotConfigured
+        };
+    runtime
 }
 
 async fn protect_agent_handoffs(
@@ -296,10 +350,7 @@ async fn start_cerebrum_flow(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let application = state.engine.application(&id).await?;
-    let flow_id = format!(
-        "apta-{}-decision-v{}",
-        application.summary.id.0, application.decision.decision_version
-    );
+    let flow_id = new_mortgage_flow_id(&application.summary.id.0);
     let evidence_manifest_sha256 = Sha256Commitment::from_bytes(
         application
             .versions
@@ -945,6 +996,46 @@ mod tests {
         assert_eq!(body["receipts"]["live_verified"], false);
         assert_eq!(body["runtime"]["cerebrum"]["live_verified"], false);
         assert_eq!(body["runtime"]["tcrypt"]["live_verified"], false);
+    }
+
+    #[test]
+    fn status_uses_the_receipt_provider_proof_state_for_the_combined_runtime() {
+        let mut runtime = apta_weilliptic::WeillipticRuntime::unconfigured().status();
+        runtime.cerebrum.state = apta_weilliptic::CapabilityState::Configured;
+        runtime.cerebrum.live_verified = true;
+        runtime.tcrypt.state = apta_weilliptic::CapabilityState::Configured;
+        runtime.tcrypt.live_verified = true;
+        let receipts = apta_weilliptic::ReceiptProviderStatus {
+            configured: true,
+            live_verified: true,
+            provider: "test-weilliptic",
+            sdk_method: "test-audit",
+            wallet_address: Some("test-wallet".into()),
+            startup_error: None,
+        };
+
+        let synchronized = super::synchronized_weilliptic_status(runtime, &receipts);
+
+        assert!(synchronized.receipts.live_verified);
+        assert_eq!(
+            synchronized.mode,
+            apta_weilliptic::IntegrationMode::AllLiveVerified
+        );
+    }
+
+    #[test]
+    fn mortgage_flow_ids_are_unique_and_fit_the_registry_key_limit() {
+        let first = super::new_mortgage_flow_id("app_demo_001");
+        let second = super::new_mortgage_flow_id("app_demo_001");
+
+        assert_ne!(first, second);
+        assert!(first.contains("app_demo_001"));
+        assert!(first.len() <= 128);
+        assert!(
+            first
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        );
     }
 
     #[tokio::test]
