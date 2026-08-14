@@ -26,7 +26,7 @@ Current public contracts on reprovisioned us-west pod
 
 Marauder derives its visible **Name** column from the WIDL interface name rather than the
 deployment record's `name` field. The Apta-owned mortgage contracts therefore publish the
-distinct interface names `AnviaMortgageStepAgent` and `AnviaMortgageFlowRegistry`. Their
+distinct interface names `AptaMortgageStepAgent` and `AptaMortgageFlowRegistry`. Their
 method signatures and stable contract addresses are unchanged.
 
 The StepAgent's inspected public owner is the address in the supplied `gaccount0.wc`
@@ -83,21 +83,6 @@ protected ten fields across four agent handoffs through twenty finalized mask/un
 calls, the StepAgent paused at `Pending` with its context at block `761036`, and the human
 attachment and completed-context deletion finalized at blocks `761051` and `761069`.
 
-On 2026-08-14, the interfaces were upgraded in place to the Marauder-visible names
-`AnviaMortgageStepAgent` and `AnviaMortgageFlowRegistry`, with Organization set to `Anvia`
-and mortgage-specific descriptions. The FlowRegistry display-name upgrade finalized at
-block `884997` (batch
-`affeae347ae2187995440111e56ebe20f24c2d8d3ca174ff9b69f68d23e48af8`), and the
-StepAgent display-name upgrade finalized at block `885136` (batch
-`4380ad3b84d91ff13cf1329fade1ee7ac6f47ed8fcc8026223946cf7a9337899`). Their
-contract addresses and callable method signatures remained unchanged.
-
-Post-upgrade direct tests passed for the auditor, TCrypt, and FlowRegistry. The final
-PostgreSQL-backed preflight also reported `PASS`: its receipt finalized at block `886122`
-(batch `5f11390386c1bca3b6f7680cba1be73fd042b5a61cc8008a727d8ed6677ede0c`), TCrypt
-protected ten fields across four handoffs through twenty finalized mask/unmask calls, the
-StepAgent paused at block `886178`, and the human attachment and completed-context
-deletion finalized at blocks `886189` and `886202`.
 
 ## Pinned SDK and bounded compatibility patch
 
