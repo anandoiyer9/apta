@@ -15,7 +15,7 @@ fallback. `GET /api/weilliptic/status` reports a capability as live-verified onl
 real call succeeds in the current API process.
 
 Current public contracts on reprovisioned us-west pod
-`POD_83d8d0a1ecd94978afd1c7725580bcbe` (verified 2026-08-13):
+`POD_83d8d0a1ecd94978afd1c7725580bcbe` (verified 2026-08-14):
 
 | Contract | Address |
 | --- | --- |
@@ -53,6 +53,30 @@ receipt finalized at block `35789` (batch
 protected ten fields across four agent handoffs through twenty mask/unmask calls, the
 StepAgent paused at the human gate with its context at block `35840`, and the human
 attachment and completed-context deletion finalized at blocks `35852` and `35873`.
+
+## Current live deployment proof
+
+On 2026-08-14, both Apta-owned applets were upgraded in place so their public contract
+addresses remained stable. The Apta FlowRegistry upgrade finalized at block `759871`
+(batch `ca051016b9ab0ae4f6b08acb81ad4a1023b6809e2d755753ce696f246283f6ac`), and the
+Apta mortgage StepAgent upgrade finalized at block `759964` (batch
+`200eb708176d6c4aea30eb40a9aad5d6511b930a8cfe5c21f33a3f965e97fa08`). The
+Weilliptic-owned auditor and TCrypt system applets were verified as present and were not
+replaced by Apta-owned copies.
+
+Direct post-upgrade live tests passed for all three integrations. The audit test finalized
+at block `760214` (batch
+`6eb58383b01ef9b16c0bc13d3f489220f6c0c1be5a25feda9377836aab364f8c`); TCrypt
+masked and unmasked the focused smoke-test fields without exposing their plaintext in the
+protected payload; and the FlowRegistry persist/delete test finalized at blocks `760214`
+and `760229`.
+
+The subsequent PostgreSQL-backed end-to-end preflight reported `PASS`. Its application
+receipt finalized at block `760982` (batch
+`2ffeb677662845c630ab6f32dc1cfec9e86aaec28b3ff1fd2911606c8d67febf`), TCrypt
+protected ten fields across four agent handoffs through twenty finalized mask/unmask
+calls, the StepAgent paused at `Pending` with its context at block `761036`, and the human
+attachment and completed-context deletion finalized at blocks `761051` and `761069`.
 
 ## Pinned SDK and bounded compatibility patch
 
