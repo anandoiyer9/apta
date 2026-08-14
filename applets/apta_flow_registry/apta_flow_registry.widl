@@ -1,4 +1,4 @@
-interface FlowRegistry {
+interface AnviaMortgageFlowRegistry {
     query func get_execution_context(namespace: string, flow_id: string) -> option<string>;
     mutate func persist_execution_context(namespace: string, flow_id: string, ctx: string) -> result<(), string>;
     mutate func delete_context(namespace: string, flow_id: string) -> result<(), string>

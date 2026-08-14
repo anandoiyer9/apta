@@ -32,7 +32,7 @@ record ExecutionContext {
 }
 
 @pausable
-interface StepAgent {
+interface AnviaMortgageStepAgent {
     query func run(namespace: string, flow_id: string, execution_context: ExecutionContext) -> tuple<RunStatus, ExecutionContext>;
     query func resume(namespace: string, flow_id: string) -> tuple<RunStatus, ExecutionContext>;
     query func get_context(namespace: string, flow_id: string) -> ExecutionContext;

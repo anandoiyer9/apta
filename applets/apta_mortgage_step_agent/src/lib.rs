@@ -47,7 +47,7 @@ pub struct ExecutionContext {
     pub context: BTreeMap<String, String>,
 }
 
-trait StepAgent {
+trait AnviaMortgageStepAgent {
     fn new() -> Result<Self, String>
     where
         Self: Sized;
@@ -74,7 +74,7 @@ pub struct AptaMortgageStepAgent;
 impl weil_rs::traits::WeilType for AptaMortgageStepAgent {}
 
 #[smart_contract]
-impl StepAgent for AptaMortgageStepAgent {
+impl AnviaMortgageStepAgent for AptaMortgageStepAgent {
     #[constructor]
     fn new() -> Result<Self, String> {
         Ok(Self)

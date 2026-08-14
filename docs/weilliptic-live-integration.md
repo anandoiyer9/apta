@@ -24,6 +24,11 @@ Current public contracts on reprovisioned us-west pod
 | Apta FlowRegistry | `aaaaaaz6gpj4fhca3yj5h3fjmekqh7yhfyjo4ndo4j2wtued73glpjd3c4` |
 | TCrypt | `aaaaaa4vfhlzns5j45jheptzcedljf7ms77svqt7an3xovbks2rn3b5sii` |
 
+Marauder derives its visible **Name** column from the WIDL interface name rather than the
+deployment record's `name` field. The Apta-owned mortgage contracts therefore publish the
+distinct interface names `AnviaMortgageStepAgent` and `AnviaMortgageFlowRegistry`. Their
+method signatures and stable contract addresses are unchanged.
+
 The StepAgent's inspected public owner is the address in the supplied `gaccount0.wc`
 export: `d9290afd2aee7943a1250ff256ad5961968767df8cfbbcfeadc9b4907b17f9020c4c9752`.
 

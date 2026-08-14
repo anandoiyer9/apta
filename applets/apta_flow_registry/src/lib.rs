@@ -10,7 +10,7 @@ use weil_rs::collections::{WeilId, map::WeilMap};
 
 const MAX_COMPONENT_LENGTH: usize = 128;
 
-trait FlowRegistry {
+trait AnviaMortgageFlowRegistry {
     fn new() -> Result<Self, String>
     where
         Self: Sized;
@@ -30,7 +30,7 @@ pub struct AptaFlowRegistryState {
 }
 
 #[smart_contract]
-impl FlowRegistry for AptaFlowRegistryState {
+impl AnviaMortgageFlowRegistry for AptaFlowRegistryState {
     #[constructor]
     fn new() -> Result<Self, String> {
         Ok(Self {
