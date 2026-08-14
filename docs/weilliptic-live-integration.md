@@ -83,6 +83,20 @@ protected ten fields across four agent handoffs through twenty finalized mask/un
 calls, the StepAgent paused at `Pending` with its context at block `761036`, and the human
 attachment and completed-context deletion finalized at blocks `761051` and `761069`.
 
+The current Marauder display labels were finalized as `AptaMortgageStepAgent` and
+`AptaMortgageFlowRegistry`, with Author and Organization both set to `Apta`. The
+FlowRegistry identity correction finalized at block `896425` (batch
+`a4288ebb5dc79e2d055f8787b59be7808910fa2c44e3dcdb412959e4f714d45d`), and the
+StepAgent identity correction finalized at block `896546` (batch
+`62252541513bd511559eba51502d70bc11ae4e717ba524b25572beee65569681`). The stable
+contract addresses and callable method signatures were preserved.
+
+The corrective PostgreSQL-backed preflight reported `PASS`: its receipt finalized at block
+`896802` (batch `c3e1ac5ae123186473f3bb53afc0e08e403281b19fd85bc79fe56bc57e3ace38`), TCrypt
+protected ten fields across four handoffs through twenty finalized mask/unmask calls, the
+StepAgent paused at block `896858`, and the human attachment and completed-context
+deletion finalized at blocks `896878` and `896897`.
+
 
 ## Pinned SDK and bounded compatibility patch
 
