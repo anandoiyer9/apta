@@ -1,11 +1,13 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod agent_communication;
 mod evidence_graph;
 mod submission;
 mod trust;
 mod underwriting;
 
+pub use agent_communication::*;
 pub use evidence_graph::*;
 pub use submission::*;
 pub use trust::*;

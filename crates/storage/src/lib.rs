@@ -17,10 +17,12 @@ use sqlx::{PgPool, Row};
 use thiserror::Error;
 use tokio::sync::RwLock;
 
+mod agent_communication;
 mod evidence_graph;
 mod submission;
 mod underwriting;
 
+pub use agent_communication::AgentCommunicationRepository;
 pub use evidence_graph::EvidenceGraphRepository;
 pub use submission::{SubmissionRepository, synthetic_submission_draft};
 pub use underwriting::{UnderwritingRepository, synthetic_underwriting_source};
@@ -85,12 +87,20 @@ pub trait CaseRepository: Send + Sync {
 pub type DynCaseRepository = Arc<dyn CaseRepository>;
 
 pub trait MortgageRepository:
-    CaseRepository + SubmissionRepository + UnderwritingRepository + EvidenceGraphRepository
+    CaseRepository
+    + SubmissionRepository
+    + UnderwritingRepository
+    + EvidenceGraphRepository
+    + AgentCommunicationRepository
 {
 }
 
 impl<T> MortgageRepository for T where
-    T: CaseRepository + SubmissionRepository + UnderwritingRepository + EvidenceGraphRepository
+    T: CaseRepository
+        + SubmissionRepository
+        + UnderwritingRepository
+        + EvidenceGraphRepository
+        + AgentCommunicationRepository
 {
 }
 

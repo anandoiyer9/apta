@@ -42,9 +42,10 @@ test("server-renders the mortgage operations workbench", async () => {
 });
 
 test("removes starter assets and keeps the core demo non-voice", async () => {
-  const [css, page, layout, packageJson] = await Promise.all([
+  const [css, page, ledger, layout, packageJson] = await Promise.all([
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/agent-communication-ledger.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
@@ -61,9 +62,13 @@ test("removes starter assets and keeps the core demo non-voice", async () => {
   assert.match(page, /No specialist can approve/);
   assert.match(page, /Current architecture/);
   assert.match(page, /Production pattern today/);
-  assert.match(page, /Airflow task \/ XCom/);
-  assert.match(page, /Plaintext at hop/);
   assert.match(page, /Copied log remains structurally valid/);
+  assert.match(ledger, /agent-communications/);
+  assert.match(ledger, /Agent communication ledger/);
+  assert.match(ledger, /Readable task payload/);
+  assert.match(ledger, /Application log record/);
+  assert.match(ledger, /Institution-custodied logs/);
+  assert.doesNotMatch(ledger, /wrcpt-|tcrypt:v1:apt-/);
   assert.doesNotMatch(page, /microphone|speech-to-text|text-to-speech|voice agent/i);
   assert.match(css, /--navy-950/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);

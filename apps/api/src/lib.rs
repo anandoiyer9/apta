@@ -54,6 +54,10 @@ pub fn app(engine: Arc<LoanEngine>, persistence_mode: &'static str) -> Router {
         .route("/api/portfolio", get(portfolio))
         .route("/api/applications/{id}", get(application))
         .route(
+            "/api/applications/{id}/agent-communications",
+            get(agent_communications),
+        )
+        .route(
             "/api/applications/{id}/submission",
             get(submission_workspace).post(submit_application),
         )
@@ -158,6 +162,15 @@ async fn application(
 ) -> Result<Json<Value>, ApiError> {
     Ok(Json(serde_json::to_value(
         state.engine.application(&id).await?,
+    )?))
+}
+
+async fn agent_communications(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(serde_json::to_value(
+        state.engine.agent_communication_ledger(&id).await?,
     )?))
 }
 
@@ -653,6 +666,7 @@ mod tests {
             "/api/health",
             "/api/portfolio",
             "/api/applications/app_demo_001",
+            "/api/applications/app_demo_001/agent-communications",
         ] {
             let response = app
                 .clone()
@@ -661,6 +675,31 @@ mod tests {
                 .expect("response");
             assert_eq!(response.status(), StatusCode::OK);
         }
+    }
+
+    #[tokio::test]
+    async fn agent_communication_ledger_is_sourced_from_repository_records() {
+        let response = test_app()
+            .oneshot(
+                Request::get("/api/applications/app_demo_001/agent-communications")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let ledger: serde_json::Value = serde_json::from_slice(&body).expect("ledger json");
+        assert_eq!(ledger["execution_mode"], "conventional");
+        assert_eq!(ledger["source"]["projection"], "memory_demo_projection");
+        assert_eq!(ledger["communications"].as_array().map(Vec::len), Some(4));
+        assert_eq!(
+            ledger["communications"][0]["payload"]["protection_provider"],
+            "none"
+        );
+        assert!(ledger["communications"][0]["evidence"]["external_receipt_id"].is_null());
     }
 
     #[tokio::test]
