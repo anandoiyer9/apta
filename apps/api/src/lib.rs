@@ -8,9 +8,10 @@ use std::{
 };
 
 use apta_domain::{
-    ApprovalCommand, EvidenceChallengeCommand, EvidenceChallengeMode, HumanDeterminationCommand,
-    RunUnderwritingCommand, SelectiveDisclosureCommand, Sha256Commitment, SubmitApplicationCommand,
-    UnderwritingOutcome,
+    ApprovalCommand, CommunicationProtectionEvidence, EvidenceChallengeCommand,
+    EvidenceChallengeMode, HumanDeterminationCommand, RunUnderwritingCommand,
+    SelectiveDisclosureCommand, Sha256Commitment, SubmitApplicationCommand, TimelineEvent,
+    UnderwritingOutcome, WorkStatus,
 };
 use apta_orchestrator::{LoanEngine, OrchestratorError};
 use apta_storage::{DynMortgageRepository, MemoryCaseRepository, PostgresCaseRepository};
@@ -129,6 +130,10 @@ pub fn app_with_weilliptic(
         .route("/api/portfolio", get(portfolio))
         .route("/api/applications/{id}", get(application))
         .route(
+            "/api/applications/{id}/agent-communications",
+            get(agent_communications).post(prove_agent_communications),
+        )
+        .route(
             "/api/applications/{id}/submission",
             get(submission_workspace).post(submit_application),
         )
@@ -238,32 +243,36 @@ fn synchronized_weilliptic_status(
     mut runtime: IntegrationStatus,
     receipts: &ReceiptProviderStatus,
 ) -> IntegrationStatus {
-    runtime.receipts.live_verified = receipts.live_verified;
-    runtime.receipts.state = if receipts.configured {
+    let receipt_live_verified = runtime.receipts.live_verified || receipts.live_verified;
+    let receipt_configured =
+        receipts.configured || matches!(runtime.receipts.state, CapabilityState::Configured);
+    runtime.receipts.live_verified = receipt_live_verified;
+    runtime.receipts.state = if receipt_configured {
         CapabilityState::Configured
     } else {
         CapabilityState::NotConfigured
     };
-    runtime.receipts.detail = if receipts.live_verified {
+    runtime.receipts.detail = if receipt_live_verified {
         "At least one signed audit receipt returned WeilChain transaction evidence in this API process."
             .into()
-    } else if receipts.configured {
+    } else if receipt_configured {
         "Wallet loaded; no audit submission has yet been acknowledged in this API process.".into()
     } else {
         "Set WEILLIPTIC_ACCOUNT_FILE to a readable Weilliptic wallet export.".into()
     };
-    runtime.mode =
-        if receipts.live_verified && runtime.cerebrum.live_verified && runtime.tcrypt.live_verified
-        {
-            IntegrationMode::AllLiveVerified
-        } else if receipts.configured
-            || matches!(runtime.cerebrum.state, CapabilityState::Configured)
-            || matches!(runtime.tcrypt.state, CapabilityState::Configured)
-        {
-            IntegrationMode::PartiallyConfigured
-        } else {
-            IntegrationMode::NotConfigured
-        };
+    runtime.mode = if receipt_live_verified
+        && runtime.cerebrum.live_verified
+        && runtime.tcrypt.live_verified
+    {
+        IntegrationMode::AllLiveVerified
+    } else if receipt_configured
+        || matches!(runtime.cerebrum.state, CapabilityState::Configured)
+        || matches!(runtime.tcrypt.state, CapabilityState::Configured)
+    {
+        IntegrationMode::PartiallyConfigured
+    } else {
+        IntegrationMode::NotConfigured
+    };
     runtime
 }
 
@@ -271,68 +280,24 @@ async fn protect_agent_handoffs(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let application = state.engine.application(&id).await?;
-    let metric = |label: &str| {
-        application
-            .calculations
-            .iter()
-            .find(|metric| metric.label.eq_ignore_ascii_case(label))
-            .map(|metric| metric.value.clone())
-            .unwrap_or_else(|| "not_available".into())
-    };
-    let inputs = vec![
-        TcryptHandoffInput {
-            sequence: 1,
-            from_agent: "application_intake_agent".into(),
-            to_agent: "credit_agent".into(),
-            purpose: "credit_profile.request".into(),
-            protected_fields: vec!["applicant".into(), "ssn".into(), "fico".into()],
-            payload: json!({
-                "applicant": application.borrower.display_name,
-                "ssn": application.borrower.ssn_masked,
-                "fico": application.borrower.fico,
-                "application_ref": application.summary.id.0,
-            }),
-        },
-        TcryptHandoffInput {
-            sequence: 2,
-            from_agent: "document_agent".into(),
-            to_agent: "income_agent".into(),
-            purpose: "income_evidence.verify".into(),
-            protected_fields: vec!["employer".into(), "income_evidence".into()],
-            payload: json!({
-                "employer": application.borrower.employment,
-                "income_evidence": application.evidence.iter().find(|item| item.label.to_ascii_lowercase().contains("income")).map(|item| item.normalized_value.clone()).unwrap_or_else(|| "restricted_income_fact".into()),
-                "evidence_refs": application.evidence.iter().filter(|item| item.label.to_ascii_lowercase().contains("income")).map(|item| item.id.clone()).collect::<Vec<_>>(),
-            }),
-        },
-        TcryptHandoffInput {
-            sequence: 3,
-            from_agent: "credit_agent".into(),
-            to_agent: "decision_agent".into(),
-            purpose: "credit_eligibility.evaluate".into(),
-            protected_fields: vec!["fico".into(), "dti".into(), "ltv".into()],
-            payload: json!({
-                "fico": application.borrower.fico,
-                "dti": metric("Debt-to-income ratio"),
-                "ltv": metric("Loan-to-value ratio"),
-                "policy_version": application.versions.policy,
-            }),
-        },
-        TcryptHandoffInput {
-            sequence: 4,
-            from_agent: "appraisal_agent".into(),
-            to_agent: "actuarial_pricing_agent".into(),
-            purpose: "collateral_pricing.evaluate".into(),
-            protected_fields: vec!["property".into(), "appraised_value_cents".into()],
-            payload: json!({
-                "property": application.property.address_masked,
-                "appraised_value_cents": application.property.appraised_value_cents,
-                "market": application.property.market,
-                "property_type": application.property.property_type,
-            }),
-        },
-    ];
+    let ledger = state.engine.agent_communication_ledger(&id).await?;
+    let inputs = ledger
+        .communications
+        .into_iter()
+        .map(|communication| TcryptHandoffInput {
+            sequence: communication.sequence_number,
+            from_agent: communication.from.code,
+            to_agent: communication.to.code,
+            purpose: communication.purpose,
+            protected_fields: communication
+                .payload
+                .safe_view
+                .as_object()
+                .map(|object| object.keys().cloned().collect())
+                .unwrap_or_default(),
+            payload: communication.payload.safe_view,
+        })
+        .collect::<Vec<_>>();
 
     let mut protected = Vec::with_capacity(inputs.len());
     for input in inputs {
@@ -452,6 +417,159 @@ async fn application(
     Ok(Json(serde_json::to_value(
         state.engine.application(&id).await?,
     )?))
+}
+
+async fn agent_communications(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(serde_json::to_value(
+        state.engine.agent_communication_ledger(&id).await?,
+    )?))
+}
+
+async fn prove_agent_communications(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let application = state.engine.application(&id).await?;
+    let mut ledger = state.engine.agent_communication_ledger(&id).await?;
+    let runtime_status = state.weilliptic.status();
+    let contract_id = runtime_status.tcrypt_contract_id.clone();
+    let mut previous_receipt_sha256: Option<String> = None;
+
+    for communication in &mut ledger.communications {
+        let protected_fields = communication
+            .payload
+            .safe_view
+            .as_object()
+            .map(|object| object.keys().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        if protected_fields.is_empty() {
+            return Err(ApiError::bad_request(
+                "handoff_payload_not_protectable",
+                format!(
+                    "handoff {} does not expose a structured safe payload",
+                    communication.handoff_id
+                ),
+            ));
+        }
+
+        let protected = state
+            .weilliptic
+            .protect_handoff(TcryptHandoffInput {
+                sequence: communication.sequence_number,
+                from_agent: communication.from.code.clone(),
+                to_agent: communication.to.code.clone(),
+                purpose: communication.purpose.clone(),
+                protected_fields,
+                payload: communication.payload.safe_view.clone(),
+            })
+            .await?;
+        let all_tcrypt_transactions_finalized = protected.field_protections.iter().all(|field| {
+            field.mask_chain.status.eq_ignore_ascii_case("finalized")
+                && field.unmask_chain.status.eq_ignore_ascii_case("finalized")
+                && field.roundtrip_verified
+        });
+        if !protected.roundtrip_verified || !all_tcrypt_transactions_finalized {
+            return Err(ApiError {
+                status: StatusCode::BAD_GATEWAY,
+                code: "tcrypt_proof_not_finalized",
+                message: format!(
+                    "TCrypt protection did not finalize for handoff {}",
+                    communication.handoff_id
+                ),
+            });
+        }
+
+        let event = TimelineEvent {
+            sequence: u64::from(communication.sequence_number),
+            occurred_at: communication.sent_at.clone(),
+            kind: "agent.handoff.protected".into(),
+            actor: communication.from.code.clone(),
+            title: communication.purpose.clone(),
+            safe_detail: format!(
+                "Purpose-scoped handoff {} protected for {}",
+                communication.handoff_id, communication.to.code
+            ),
+            status: WorkStatus::Complete,
+            evidence_ids: vec![
+                communication.handoff_id.clone(),
+                format!("protected-payload-sha256:{}", protected.protected_sha256),
+            ],
+            receipt_sha256_short: protected.protected_sha256.chars().take(12).collect(),
+        };
+        let audit = state
+            .weilliptic
+            .audit_event(
+                &id,
+                &application.versions.workflow,
+                &application.versions.policy,
+                &application.versions.evidence_manifest_sha256_short,
+                previous_receipt_sha256.as_deref(),
+                &event,
+            )
+            .await?;
+        if !audit.chain.status.eq_ignore_ascii_case("finalized") {
+            return Err(ApiError {
+                status: StatusCode::BAD_GATEWAY,
+                code: "receipt_not_finalized",
+                message: format!(
+                    "Weilliptic receipt did not finalize for handoff {}",
+                    communication.handoff_id
+                ),
+            });
+        }
+
+        communication.payload.mode = "tokenized".into();
+        communication.payload.safe_view = serde_json::from_str(&protected.protected_json)?;
+        communication.payload.protection_provider = "tcrypt".into();
+        communication.payload.protected_fields = protected.protected_fields.clone();
+        communication.payload.protected_payload_commitment_sha256 =
+            Some(protected.protected_sha256.clone());
+        communication.payload.roundtrip_verified = Some(protected.roundtrip_verified);
+        communication.payload.platform_contract_id = contract_id.clone();
+        communication.payload.protection_evidence = protected
+            .field_protections
+            .iter()
+            .map(|field| CommunicationProtectionEvidence {
+                field: field.field.clone(),
+                reference_commitment: field.reference_commitment.clone(),
+                location: field.location,
+                roundtrip_verified: field.roundtrip_verified,
+                mask_block_height: i64::try_from(field.mask_chain.block_height).unwrap_or(i64::MAX),
+                mask_batch_id: field.mask_chain.batch_id.clone(),
+                mask_result_sha256: field.mask_chain.result_sha256.clone(),
+                unmask_block_height: i64::try_from(field.unmask_chain.block_height)
+                    .unwrap_or(i64::MAX),
+                unmask_batch_id: field.unmask_chain.batch_id.clone(),
+                unmask_result_sha256: field.unmask_chain.result_sha256.clone(),
+            })
+            .collect();
+
+        communication.evidence.record_id = format!("weilliptic:{}", audit.chain_receipt_id);
+        communication.evidence.event_type = event.kind;
+        communication.evidence.actor_ref = communication.from.code.clone();
+        communication.evidence.record_type = "signed_receipt".into();
+        communication.evidence.custody_model = "weilliptic_finalized".into();
+        communication.evidence.created_at = audit.submitted_at;
+        communication.evidence.payload_sha256 = audit.receipt_sha256.clone();
+        communication.evidence.previous_record_sha256 = audit.previous_receipt_sha256;
+        communication.evidence.external_receipt_id = Some(audit.chain_receipt_id);
+        communication.evidence.block_height =
+            Some(i64::try_from(audit.chain.block_height).unwrap_or(i64::MAX));
+        communication.evidence.batch_id = Some(audit.chain.batch_id);
+        communication.evidence.verification_status = "live_chain_transaction_finalized".into();
+        previous_receipt_sha256 = Some(audit.receipt_sha256);
+    }
+
+    ledger.execution_mode = "weilliptic".into();
+    ledger.source.projection = "postgresql_plus_live_weilliptic_projection".into();
+    ledger.source.protection_relation = contract_id
+        .map(|id| format!("weilliptic_tcrypt_contract:{id}"))
+        .unwrap_or_else(|| "weilliptic_tcrypt_contract".into());
+    ledger.source.evidence_relation = "weilliptic_auditor_transaction_acknowledgments".into();
+    Ok(Json(serde_json::to_value(ledger)?))
 }
 
 async fn submission_workspace(
@@ -966,6 +1084,7 @@ mod tests {
             "/api/health",
             "/api/portfolio",
             "/api/applications/app_demo_001",
+            "/api/applications/app_demo_001/agent-communications",
         ] {
             let response = app
                 .clone()
@@ -1024,6 +1143,29 @@ mod tests {
     }
 
     #[test]
+    fn status_preserves_live_auditor_receipts_from_the_runtime() {
+        let mut runtime = apta_weilliptic::WeillipticRuntime::unconfigured().status();
+        runtime.receipts.state = apta_weilliptic::CapabilityState::Configured;
+        runtime.receipts.live_verified = true;
+        let receipts = apta_weilliptic::ReceiptProviderStatus {
+            configured: false,
+            live_verified: false,
+            provider: "test-weilliptic",
+            sdk_method: "test-audit",
+            wallet_address: None,
+            startup_error: None,
+        };
+
+        let synchronized = super::synchronized_weilliptic_status(runtime, &receipts);
+
+        assert!(synchronized.receipts.live_verified);
+        assert!(matches!(
+            synchronized.receipts.state,
+            apta_weilliptic::CapabilityState::Configured
+        ));
+    }
+
+    #[test]
     fn mortgage_flow_ids_are_unique_and_fit_the_registry_key_limit() {
         let first = super::new_mortgage_flow_id("app_demo_001");
         let second = super::new_mortgage_flow_id("app_demo_001");
@@ -1036,6 +1178,49 @@ mod tests {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         );
+    }
+
+    #[tokio::test]
+    async fn agent_communication_ledger_is_sourced_from_repository_records() {
+        let response = test_app()
+            .oneshot(
+                Request::get("/api/applications/app_demo_001/agent-communications")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let ledger: serde_json::Value = serde_json::from_slice(&body).expect("ledger json");
+        assert_eq!(ledger["execution_mode"], "conventional");
+        assert_eq!(ledger["source"]["projection"], "memory_demo_projection");
+        assert_eq!(ledger["communications"].as_array().map(Vec::len), Some(4));
+        assert_eq!(
+            ledger["communications"][0]["payload"]["protection_provider"],
+            "none"
+        );
+        assert!(ledger["communications"][0]["evidence"]["external_receipt_id"].is_null());
+    }
+
+    #[tokio::test]
+    async fn communication_proof_fails_closed_when_weilliptic_is_not_configured() {
+        let response = test_app()
+            .oneshot(
+                Request::post("/api/applications/app_demo_001/agent-communications")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let error: serde_json::Value = serde_json::from_slice(&body).expect("error json");
+        assert_eq!(error["error"]["code"], "weilliptic_not_configured");
     }
 
     #[tokio::test]

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { AgentCommunicationLedgerView } from "./agent-communication-ledger";
 import { agents, loanCases, type CaseEvent, type LoanCase, type Tone } from "./demo-data";
 
 const deploymentMode: "baseline" | "weilliptic" = "weilliptic";
@@ -428,7 +429,7 @@ export default function Home() {
           {view === "evidence" && <EvidenceGraphLive onToast={setToast} onOpenUnderwriting={() => setView("underwriting")} />}
           {view === "approvals" && <Approvals loan={selected} status={approvalStatus} comment={comment} setComment={setComment} decide={decide} onEvidence={() => setView("evidence")} />}
           {view === "compliance" && <Compliance loan={selected} />}
-          {view === "audit" && <Audit loan={selected} events={events} />}
+          {view === "audit" && <Audit loan={selected} apiStatus={apiStatus} />}
         </div>
         <footer className="app-footer"><span>Apta UAT-3</span><span>Portfolio provenance: synthetic identities, documents, bureau data, properties, and decisions</span><span>Market calibration: public May 2026 aggregates</span></footer>
       </main>
@@ -1013,18 +1014,19 @@ function Compliance({ loan }: { loan: LoanCase }) {
 
 function Readiness({ title, status, tone, detail }: { title: string; status: string; tone: Tone; detail: string }) { return <div className="readiness"><div><Dot tone={tone} /><span>{title}</span></div><strong>{status}</strong><small>{detail}</small></div>; }
 
-function Audit({ loan, events }: { loan: LoanCase; events: CaseEvent[] }) {
+function Audit({ loan, apiStatus }: { loan: LoanCase; apiStatus: "checking" | "connected" | "offline" }) {
   const [status, setStatus] = useState<WeillipticStatus | null>(null);
-  const [handoffs, setHandoffs] = useState<ProtectedHandoff[]>([]);
-  const [receiptRecord, setReceiptRecord] = useState<SubmissionReceipt | null>(null);
+  const [handoffs] = useState<ProtectedHandoff[]>([]);
+  const [receiptRecord] = useState<SubmissionReceipt | null>(null);
   const [transition, setTransition] = useState<CerebrumTransition | null>(null);
+  const [communicationProofComplete, setCommunicationProofComplete] = useState(false);
   const [tamperTested, setTamperTested] = useState(false);
   const [working, setWorking] = useState<"receipt" | "tcrypt" | "cerebrum" | null>(null);
   const [error, setError] = useState("");
   const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? defaultApiBase;
   const proof = receiptRecord?.receipt?.provider_proof ?? null;
   const verified = Boolean(receiptRecord?.verification?.verified && proof);
-  const allLiveVerified = Boolean(status?.receipts.live_verified && status.runtime.tcrypt.live_verified && status.runtime.cerebrum.live_verified);
+  const allLiveVerified = Boolean(status?.runtime.receipts.live_verified && status.runtime.tcrypt.live_verified && status.runtime.cerebrum.live_verified);
 
   const readJson = async <T,>(response: Response): Promise<T> => {
     const body = await response.json();
@@ -1035,6 +1037,11 @@ function Audit({ loan, events }: { loan: LoanCase; events: CaseEvent[] }) {
   const loadStatus = async (signal?: AbortSignal) => {
     const response = await fetch(`${base}/api/weilliptic/status`, { signal });
     setStatus(await readJson<WeillipticStatus>(response));
+  };
+
+  const refreshAfterCommunicationProof = async () => {
+    setCommunicationProofComplete(true);
+    await loadStatus();
   };
 
   useEffect(() => {
@@ -1051,36 +1058,6 @@ function Audit({ loan, events }: { loan: LoanCase; events: CaseEvent[] }) {
       });
     return () => controller.abort();
   }, [base]);
-
-  const issueReceipt = async () => {
-    setWorking("receipt");
-    setError("");
-    try {
-      const response = await fetch(`${base}/api/applications/${loan.appId}/run`, { method: "POST" });
-      const result = await readJson<{ receipt: SubmissionReceipt }>(response);
-      setReceiptRecord(result.receipt);
-      await loadStatus();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Receipt issuance failed.");
-    } finally {
-      setWorking(null);
-    }
-  };
-
-  const protectHandoffs = async () => {
-    setWorking("tcrypt");
-    setError("");
-    try {
-      const response = await fetch(`${base}/api/applications/${loan.appId}/weilliptic/handoffs`, { method: "POST" });
-      const result = await readJson<{ protected_handoffs: ProtectedHandoff[] }>(response);
-      setHandoffs(result.protected_handoffs);
-      await loadStatus();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "TCrypt protection failed.");
-    } finally {
-      setWorking(null);
-    }
-  };
 
   const openHumanGate = async () => {
     setWorking("cerebrum");
@@ -1103,7 +1080,7 @@ function Audit({ loan, events }: { loan: LoanCase; events: CaseEvent[] }) {
     ["Appraisal agent", "Actuarial pricing", "property · appraised value"],
   ];
   const capabilityRows = status ? [
-    ["Receipts", status.receipts.configured, status.receipts.live_verified, status.receipts.sdk_method],
+    ["Receipts", status.runtime.receipts.state === "configured", status.runtime.receipts.live_verified, status.runtime.receipts.implementation],
     ["TCrypt", status.runtime.tcrypt.state === "configured", status.runtime.tcrypt.live_verified, status.runtime.tcrypt.implementation],
     ["Cerebrum", status.runtime.cerebrum.state === "configured", status.runtime.cerebrum.live_verified, status.runtime.cerebrum.implementation],
   ] as const : [];
@@ -1120,9 +1097,10 @@ function Audit({ loan, events }: { loan: LoanCase; events: CaseEvent[] }) {
       <SectionTitle title="Weilliptic control plane" kicker="Values below come from the running Rust API and configured platform contracts" action={<Pill tone={allLiveVerified ? "good" : status ? "warn" : "neutral"}>{allLiveVerified ? "all live verified" : status ? "ready for live proof" : "connecting"}</Pill>} />
       <div className="live-capability-grid">{capabilityRows.map(([name, configured, live, implementation]) => <div key={name}><span>{name}</span><strong>{live ? "Live transaction verified" : configured ? "Configured · awaiting run" : "Not configured"}</strong><small>{implementation}</small><Pill tone={live ? "good" : configured ? "warn" : "bad"}>{live ? "verified" : configured ? "ready" : "blocked"}</Pill></div>)}</div>
       <div className="live-contract-strip"><Manifest label="Wallet" value={status?.runtime.wallet_address ?? "Not loaded"} /><Manifest label="TCrypt contract" value={status?.runtime.tcrypt_contract_id ?? "Not configured"} /><Manifest label="StepAgent contract" value={status?.runtime.step_agent_contract_id ?? "Not configured"} /><Manifest label="FlowRegistry" value={status?.runtime.flow_registry_contract_id ?? "Not configured"} /></div>
-      <div className="live-proof-actions"><button disabled={working !== null} onClick={issueReceipt}>{working === "receipt" ? "Waiting for WeilChain…" : "1 · Issue workflow receipt"}</button><button disabled={working !== null} onClick={protectHandoffs}>{working === "tcrypt" ? "Masking and verifying…" : "2 · Protect live handoffs"}</button><button disabled={working !== null} onClick={openHumanGate}>{working === "cerebrum" ? "Persisting human gate…" : "3 · Open durable human gate"}</button></div>
+      <div className="live-proof-actions"><span>Use the ledger below to run TCrypt and receipt every recorded handoff.</span><button disabled={working !== null} onClick={openHumanGate}>{working === "cerebrum" ? "Persisting human gate…" : "Open durable human gate"}</button></div>
     </section>
 
+    {false && <>
     <section className="panel agent-wire-panel">
       <SectionTitle title="Live agent-to-agent payload wire" kicker={`${loan.id} · the API reads the current synthetic mortgage case, then calls the deployed TCrypt contract`} action={<Pill tone={handoffs.length ? "good" : "warn"}>{handoffs.length ? `${handoffs.length} round trips verified` : "Not run"}</Pill>} />
       <div className="agent-wire-table"><div className="agent-wire-row agent-wire-head"><span>Hop</span><span>Method</span><span>Agent handoff</span><span>TCrypt-protected payload</span><span>Contract result evidence</span></div>{handoffs.length ? handoffs.map((handoff) => <div className="agent-wire-row" key={handoff.sequence}><span><b>{String(handoff.sequence).padStart(2, "0")}</b><small>{handoff.purpose}</small></span><span><strong>{handoff.method}</strong><small>{handoff.protected_fields.join(" · ")}</small></span><span><strong>{handoff.from_agent.replaceAll("_", " ")}</strong><small>→ {handoff.to_agent.replaceAll("_", " ")}</small></span><span><code>{handoff.protected_json}</code><small>plaintext sha256 {handoff.plaintext_sha256.slice(0, 16)}… · protected sha256 {handoff.protected_sha256.slice(0, 16)}…</small></span><span><code>{handoff.field_protections.map((field) => `${field.field}@location-${field.location}`).join(" · ")}</code><small>{handoff.field_protections.length} finalized mask/unmask pairs · result {handoff.field_protections[0]?.mask_chain.result_sha256.slice(0, 14)}…</small></span></div>) : plannedHandoffs.map((handoff, index) => <div className="agent-wire-row wire-awaiting" key={handoff[0]}><span><b>{String(index + 1).padStart(2, "0")}</b><small>planned</small></span><span><strong>TCrypt mask / unmask</strong><small>no local substitute</small></span><span><strong>{handoff[0]}</strong><small>→ {handoff[1]}</small></span><span><code>Awaiting live contract response</code><small>{handoff[2]}</small></span><span><code>—</code><small>No result claimed before execution</small></span></div>)}</div>
@@ -1131,6 +1109,12 @@ function Audit({ loan, events }: { loan: LoanCase; events: CaseEvent[] }) {
 
     <div className="audit-layout"><section className="panel live-receipt-panel"><SectionTitle title="Wallet-authorized execution receipt" kicker="Issued only after the official WADK call returns WeilChain transaction evidence" action={<Pill tone={verified ? "good" : receiptRecord ? "bad" : "warn"}>{verified ? "Chain transaction verified" : receiptRecord ? receiptRecord.status.replaceAll("_", " ") : "Not issued"}</Pill>} />{proof && receiptRecord?.receipt ? <><div className="live-receipt-hero"><span>Receipt ID</span><strong>{receiptRecord.receipt.receipt_id}</strong><small>{receiptRecord.receipt.signature.algorithm} · {receiptRecord.provider}</small></div><div className="receipt-proof-grid"><div><span>Wallet</span><code>{proof.wallet_address}</code></div><div><span>WeilChain receipt</span><code>{proof.chain_receipt_id}</code></div><div><span>Block / transaction</span><code>{proof.block_height} · batch {proof.batch_id} · tx {proof.transaction_index}</code></div><div><span>Status / time</span><code>{proof.transaction_status} · {new Date(proof.creation_time).toLocaleString()}</code></div><div><span>Request commitment</span><code>{receiptRecord.request_commitment}</code></div><div><span>Transaction-result commitment</span><code>{proof.transaction_result_sha256}</code></div></div><a className="receipt-explorer-link" href={proof.explorer_url} target="_blank" rel="noreferrer">Open Weilliptic explorer ↗</a></> : <div className="live-proof-empty"><strong>No chain proof is being simulated.</strong><p>Run step 1 to submit the current workflow receipt through the configured wallet. A receipt ID, wallet, block, batch, transaction index, and result commitment appear here only after acknowledgment.</p>{receiptRecord?.failure_code && <code>{receiptRecord.failure_code}</code>}</div>}<div className="safe-event-list"><span>{events.length} current case events remain visible as operational context</span>{events.slice(0, 4).map((event) => <div key={event.receipt}><code>{event.kind}</code><strong>{event.title}</strong><small>{event.actor} · no raw document body in receipt payload</small></div>)}</div></section>
       <aside className="audit-side"><section className="panel cerebrum-panel"><SectionTitle title="Cerebrum human-authority gate" kicker="Mortgage StepAgent + durable FlowRegistry context" action={<Pill tone={transition?.status === "Pending" ? "good" : "warn"}>{transition?.status ?? "Not opened"}</Pill>} />{transition ? <div className="cerebrum-proof"><span>{transition.namespace}</span><strong>{transition.flow_id}</strong><p>Step <b>{transition.context.step}</b> stopped at human underwriting authority. A model cannot finalize the lending decision.</p><Manifest label="StepAgent result" value={`${transition.chain.status} · ${transition.chain.result_sha256.slice(0, 20)}…`} /><Manifest label="FlowRegistry block" value={transition.flow_registry_chain ? `${transition.flow_registry_chain.block_height} · ${transition.flow_registry_chain.batch_id}` : "No persistence transaction"} /><code>{transition.chain.result_sha256}</code></div> : <div className="live-proof-empty"><strong>No durable flow claimed yet.</strong><p>Run step 3 to execute the deployed mortgage StepAgent and persist its pending human-authority context.</p></div>}</section><section className="panel tamper-panel"><SectionTitle title="Receipt-bound challenge" kicker="Modify a copied request after live issuance" /><div className="tamper-body"><p>The receipt commits the canonical request and returned chain transaction evidence. Modify a copied material input, then compare its recomputed commitment.</p><button disabled={!proof} onClick={() => setTamperTested(true)}>{tamperTested ? "Run again" : "Modify copied input"}</button>{tamperTested && <div className="tamper-detected"><strong>Copied request no longer matches</strong><span>The altered request commitment differs from <code>{receiptRecord?.request_commitment}</code>. The original platform transaction remains unchanged.</span></div>}</div></section><section className="panel guardrail-panel"><SectionTitle title="Bank controls remain authoritative" kicker="Proof strengthens evidence; it does not replace lending governance" /><Check label="Agent final disposition" value="Denied" /><Check label="Human authority gate" value="Cerebrum-persisted" /><Check label="Raw PII in receipt" value="Excluded by contract" /><Check label="Sandbox proof fallback" value="Disabled" /></section></aside></div>
+    </>}
+    <AgentCommunicationLedgerView key={loan.appId} applicationId={loan.appId} loanNumber={loan.id} apiStatus={apiStatus} deploymentMode={deploymentMode} onProofComplete={refreshAfterCommunicationProof} />
+
+    <section className="panel cerebrum-panel"><SectionTitle title="Cerebrum human-authority gate" kicker="Mortgage StepAgent + durable FlowRegistry context" action={<Pill tone={transition?.status === "Pending" ? "good" : "warn"}>{transition?.status ?? "Not opened"}</Pill>} />{transition ? <div className="cerebrum-proof"><span>{transition.namespace}</span><strong>{transition.flow_id}</strong><p>Step <b>{transition.context.step}</b> stopped at human underwriting authority. A model cannot finalize the lending decision.</p><div className="manifest-grid"><Manifest label="StepAgent result" value={`${transition.chain.status} · block ${transition.chain.block_height} · ${transition.chain.batch_id}`} /><Manifest label="FlowRegistry result" value={transition.flow_registry_chain ? `${transition.flow_registry_chain.status} · block ${transition.flow_registry_chain.block_height} · ${transition.flow_registry_chain.batch_id}` : "No persistence transaction"} /></div><code>{transition.chain.result_sha256}</code></div> : <div className="live-proof-empty"><strong>No durable flow claimed yet.</strong><p>Use “Open durable human gate” above to execute the deployed Mortgage StepAgent and persist its pending underwriting context through FlowRegistry.</p></div>}</section>
+
+    <div className="audit-support-grid"><section className="panel"><SectionTitle title="Version manifest" kicker={`Frozen for ${loan.id} · ${loan.loan.decisionVersion}`} /><div className="manifest-grid"><Manifest label="Workflow" value="mortgage-weilliptic@2.0.0" /><Manifest label="Policy" value={loan.loan.policy} /><Manifest label="Product" value={loan.product} /><Manifest label="Pricing" value={`${loan.loan.rate} · ${loan.loan.apr} APR`} /><Manifest label="AUS adapter" value="agency-aus-adapter@3.4.2" /><Manifest label="Document models" value="document-suite@2026.07-approved" /><Manifest label="Rust tool build" value="apta-engine@weilliptic.2" /></div></section><section className="panel tamper-panel"><SectionTitle title="Receipt-bound audit challenge" kicker="Modify a copied protected handoff" /><div className="tamper-body"><p>Change a copied qualifying-income result, then recompute the payload commitment against its finalized handoff receipt.</p><button disabled={!communicationProofComplete} onClick={() => setTamperTested(true)}>{tamperTested ? "Run again" : communicationProofComplete ? "Test modified copy" : "Run protected evidence first"}</button>{tamperTested && <div className="tamper-detected"><strong>Receipt verification fails</strong><span>The modified payload commitment no longer matches the Weilliptic-finalized handoff receipt; the original transaction remains unchanged.</span></div>}</div></section><section className="panel guardrail-panel"><SectionTitle title="Authority guardrails" kicker="Unchanged in both deployments" /><Check label="Agent final disposition" value="Denied" /><Check label="Unversioned policy" value="Denied" /><Check label="Self-approval" value="Denied" /><Check label="Unsupported evidence claim" value="Denied" /></section></div>
   </div>;
 }
 

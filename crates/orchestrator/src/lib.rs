@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use apta_domain::{
-    AgentKind, ApplicationDetail, ApplicationId, ApprovalAction, ApprovalCommand, ApprovalRequest,
-    ApprovalRequirement, ApprovalStatus, AuthoritySnapshot, CommitmentRef, DataClassification,
-    DecisionFactor, Disposition, EvidenceRef, PortfolioMetrics, PortfolioView, PrincipalRef,
-    PrincipalType, ReceiptFailurePolicy, ReceiptHandling, ReceiptRecord, ReceiptRequest,
-    ReceiptSubject, SubmissionValidationError, TimelineEvent, TrustError, VerificationResult,
-    VerificationStatus, WorkStatus, WorkflowRunResult, WorkflowSnapshot, WorkflowStage,
-    canonical_commitment, canonical_evidence_commitment,
+    AgentCommunicationLedger, AgentKind, ApplicationDetail, ApplicationId, ApprovalAction,
+    ApprovalCommand, ApprovalRequest, ApprovalRequirement, ApprovalStatus, AuthoritySnapshot,
+    CommitmentRef, DataClassification, DecisionFactor, Disposition, EvidenceRef, PortfolioMetrics,
+    PortfolioView, PrincipalRef, PrincipalType, ReceiptFailurePolicy, ReceiptHandling,
+    ReceiptRecord, ReceiptRequest, ReceiptSubject, SubmissionValidationError, TimelineEvent,
+    TrustError, VerificationResult, VerificationStatus, WorkStatus, WorkflowRunResult,
+    WorkflowSnapshot, WorkflowStage, canonical_commitment, canonical_evidence_commitment,
 };
 use apta_storage::{DynMortgageRepository, StorageError};
 use async_trait::async_trait;
@@ -252,6 +252,13 @@ impl LoanEngine {
 
     pub async fn application(&self, id: &str) -> Result<ApplicationDetail, OrchestratorError> {
         Ok(self.repository.get(id).await?)
+    }
+
+    pub async fn agent_communication_ledger(
+        &self,
+        id: &str,
+    ) -> Result<AgentCommunicationLedger, OrchestratorError> {
+        Ok(self.repository.agent_communication_ledger(id).await?)
     }
 
     /// Run a deterministic, offline constellation replay. Independent specialists execute

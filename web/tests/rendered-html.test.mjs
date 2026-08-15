@@ -42,9 +42,10 @@ test("server-renders the mortgage operations workbench", async () => {
 });
 
 test("renders the live Weilliptic evidence controls and keeps the demo non-voice", async () => {
-  const [css, page, layout, packageJson] = await Promise.all([
+  const [css, page, ledger, layout, packageJson] = await Promise.all([
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/agent-communication-ledger.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
@@ -61,12 +62,15 @@ test("renders the live Weilliptic evidence controls and keeps the demo non-voice
   assert.match(page, /No specialist can approve/);
   assert.match(page, /Weilliptic proof layer/);
   assert.match(page, /Live Weilliptic proof plane/);
-  assert.match(page, /Issue workflow receipt/);
-  assert.match(page, /Protect live handoffs/);
   assert.match(page, /Open durable human gate/);
-  assert.match(page, /No chain proof is being simulated/);
-  assert.match(page, /No result claimed before execution/);
   assert.match(page, /sandbox_fallback: false/);
+  assert.match(ledger, /agent-communications/);
+  assert.match(ledger, /Agent communication ledger/);
+  assert.match(ledger, /Protect \+ receipt every handoff/);
+  assert.match(ledger, /TCrypt-protected payload/);
+  assert.match(ledger, /Weilliptic receipt/);
+  assert.match(ledger, /mask block/);
+  assert.doesNotMatch(ledger, /wrcpt-|tcrypt:v1:apt-/);
   assert.doesNotMatch(page, /microphone|speech-to-text|text-to-speech|voice agent/i);
   assert.match(css, /--navy-950/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
