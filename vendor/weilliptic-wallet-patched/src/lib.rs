@@ -285,6 +285,40 @@ impl WeilClient {
         )
         .await
     }
+
+    /// Validate a content hash and persist its receipt through the auditor
+    /// applet's receipt API. This returns the query transaction envelope whose
+    /// result contains the platform-issued receipt identifier and location.
+    pub async fn persist_audit_receipt_with_result(
+        &self,
+        hash: String,
+        content: String,
+    ) -> anyhow::Result<TransactionResult> {
+        let contract_id = self.get_audit_contract_id().await?;
+
+        #[derive(Serialize)]
+        struct PersistReceiptArgs {
+            org: Option<String>,
+            subgroup: Option<String>,
+            hash: String,
+            content: String,
+        }
+
+        let method_args = serde_json::to_string(&PersistReceiptArgs {
+            org: None,
+            subgroup: None,
+            hash,
+            content,
+        })?;
+        self.execute(
+            contract_id,
+            "validate_and_persist_receipt".to_string(),
+            method_args,
+            Some(false),
+            Some(false),
+        )
+        .await
+    }
 }
 
 /// Canonicalized execution arguments for smart-contract invocation.

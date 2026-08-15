@@ -26,7 +26,8 @@ use weil_wallet::{
 
 pub const WADK_SOURCE: &str = "https://github.com/weilliptic-public/wadk";
 pub const WADK_PIN: &str = "f919974d94ada6f42c30b14f87fb5c3827741afd";
-pub const RECEIPT_METHOD: &str = "weil_wallet::WeilClient::execute(auditor.audit)";
+pub const RECEIPT_METHOD: &str =
+    "weil_wallet::WeilClient::execute(auditor.validate_and_persist_receipt)";
 pub const TCRYPT_METHOD: &str = "TCrypt::mask / TCrypt::unmask";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -211,10 +212,10 @@ impl WeillipticRuntime {
                 live_verified: receipts_verified,
                 implementation: RECEIPT_METHOD.into(),
                 detail: if receipts_verified {
-                    "At least one signed audit receipt returned WeilChain transaction evidence in this API process."
+                    "At least one wallet-authorized receipt was validated and persisted by the WeilChain auditor in this API process."
                         .into()
                 } else if receipts_configured {
-                    "Wallet loaded; no audit submission has yet been acknowledged in this API process."
+                    "Wallet loaded; no auditor receipt has yet been persisted in this API process."
                         .into()
                 } else {
                     "Set WEILLIPTIC_ACCOUNT_FILE to a readable Weilliptic wallet export.".into()
@@ -434,12 +435,14 @@ impl LiveWeilliptic {
     async fn audit(&self, payload: AgentTracePayload) -> Result<AuditSubmission, LiveError> {
         let serialized = serde_json::to_string(&payload)?;
         let payload_sha256 = sha256_hex(serialized.as_bytes());
-        let result = submit_audit(&self.client, self.audit_contract.as_ref(), serialized).await?;
+        let (result, persisted) = persist_audit_receipt(
+            &self.client,
+            self.audit_contract.as_ref(),
+            payload_sha256.clone(),
+            serialized,
+        )
+        .await?;
         let chain = ChainExecution::from_result(&result);
-        let chain_receipt_id = format!(
-            "{}:{}:{}",
-            result.block_height, result.batch_id, result.tx_idx
-        );
         self.audit_verified.store(true, Ordering::Relaxed);
         Ok(AuditSubmission {
             event_sequence: payload.event_sequence,
@@ -452,10 +455,11 @@ impl LiveWeilliptic {
             submitted_at: Utc::now().to_rfc3339(),
             sdk_method: RECEIPT_METHOD.into(),
             state: AuditSubmissionState::Recorded,
-            chain_receipt_id,
+            chain_receipt_id: persisted.receipt_id,
+            receipt_location: persisted.location,
             chain,
             explorer_url: "https://marauder.weilliptic.ai".into(),
-            note: "Signed receipt recorded through the WeilChain auditor applet; transaction evidence returned by the blocking WADK call."
+            note: "The WeilChain auditor validated the content hash and returned a persisted receipt identifier and storage location."
                 .into(),
         })
     }
@@ -857,6 +861,7 @@ pub struct AuditSubmission {
     pub sdk_method: String,
     pub state: AuditSubmissionState,
     pub chain_receipt_id: String,
+    pub receipt_location: u32,
     pub chain: ChainExecution,
     pub explorer_url: String,
     pub note: String,
@@ -1041,6 +1046,50 @@ async fn submit_audit(
         .audit_with_result(log)
         .await
         .map_err(|error| LiveError::WeilChain(error.to_string()))
+}
+
+#[derive(Debug, Deserialize)]
+struct AuditorReceiptResponse {
+    location: u32,
+    receipt_id: String,
+}
+
+async fn persist_audit_receipt(
+    client: &WeilClient,
+    audit_contract: Option<&ContractId>,
+    hash: String,
+    content: String,
+) -> Result<(TransactionResult, AuditorReceiptResponse), LiveError> {
+    let result = if let Some(contract_id) = audit_contract {
+        let method_args = serde_json::to_string(&json!({
+            "org": Value::Null,
+            "subgroup": Value::Null,
+            "hash": hash,
+            "content": content,
+        }))?;
+        client
+            .execute(
+                contract_id.clone(),
+                "validate_and_persist_receipt".into(),
+                method_args,
+                Some(false),
+                Some(false),
+            )
+            .await
+            .map_err(|error| LiveError::WeilChain(error.to_string()))?
+    } else {
+        client
+            .persist_audit_receipt_with_result(hash, content)
+            .await
+            .map_err(|error| LiveError::WeilChain(error.to_string()))?
+    };
+    let receipt = decode_contract_result::<AuditorReceiptResponse>(&result.txn_result)?;
+    if receipt.receipt_id.trim().is_empty() {
+        return Err(LiveError::ContractResult(
+            "auditor returned an empty receipt identifier".into(),
+        ));
+    }
+    Ok((result, receipt))
 }
 
 fn decode_contract_result<T: DeserializeOwned>(raw: &str) -> Result<T, LiveError> {
@@ -1435,7 +1484,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "submits a real WeilChain audit transaction; opt in with WEILLIPTIC_LIVE_TEST=1"]
+    #[ignore = "persists a real receipt with the WeilChain auditor; opt in with WEILLIPTIC_LIVE_TEST=1"]
     async fn live_audit_smoke() {
         assert_eq!(
             std::env::var("WEILLIPTIC_LIVE_TEST").as_deref(),
@@ -1473,6 +1522,7 @@ mod tests {
         assert_eq!(submission.state, AuditSubmissionState::Recorded);
         assert_eq!(submission.sdk_method, RECEIPT_METHOD);
         assert!(!submission.chain_receipt_id.is_empty());
+        assert!(submission.receipt_location > 0);
         println!(
             "{}",
             serde_json::to_string_pretty(&submission).expect("serialize receipt proof")

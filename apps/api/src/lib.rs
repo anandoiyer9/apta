@@ -253,10 +253,10 @@ fn synchronized_weilliptic_status(
         CapabilityState::NotConfigured
     };
     runtime.receipts.detail = if receipt_live_verified {
-        "At least one signed audit receipt returned WeilChain transaction evidence in this API process."
+        "At least one wallet-authorized receipt was validated and persisted by the WeilChain auditor in this API process."
             .into()
     } else if receipt_configured {
-        "Wallet loaded; no audit submission has yet been acknowledged in this API process.".into()
+        "Wallet loaded; no auditor receipt has yet been persisted in this API process.".into()
     } else {
         "Set WEILLIPTIC_ACCOUNT_FILE to a readable Weilliptic wallet export.".into()
     };
@@ -551,15 +551,19 @@ async fn prove_agent_communications(
         communication.evidence.event_type = event.kind;
         communication.evidence.actor_ref = communication.from.code.clone();
         communication.evidence.record_type = "signed_receipt".into();
-        communication.evidence.custody_model = "weilliptic_finalized".into();
+        communication.evidence.custody_model = "weilliptic_auditor_persisted".into();
         communication.evidence.created_at = audit.submitted_at;
         communication.evidence.payload_sha256 = audit.receipt_sha256.clone();
         communication.evidence.previous_record_sha256 = audit.previous_receipt_sha256;
         communication.evidence.external_receipt_id = Some(audit.chain_receipt_id);
-        communication.evidence.block_height =
-            Some(i64::try_from(audit.chain.block_height).unwrap_or(i64::MAX));
-        communication.evidence.batch_id = Some(audit.chain.batch_id);
-        communication.evidence.verification_status = "live_chain_transaction_finalized".into();
+        communication.evidence.receipt_location = Some(i64::from(audit.receipt_location));
+        communication.evidence.signature_algorithm =
+            Some("wallet_signed_weilchain_transaction".into());
+        communication.evidence.block_height = (audit.chain.block_height > 0)
+            .then(|| i64::try_from(audit.chain.block_height).unwrap_or(i64::MAX));
+        communication.evidence.batch_id =
+            (!audit.chain.batch_id.is_empty()).then_some(audit.chain.batch_id);
+        communication.evidence.verification_status = "live_auditor_receipt_persisted".into();
         previous_receipt_sha256 = Some(audit.receipt_sha256);
     }
 
@@ -568,7 +572,7 @@ async fn prove_agent_communications(
     ledger.source.protection_relation = contract_id
         .map(|id| format!("weilliptic_tcrypt_contract:{id}"))
         .unwrap_or_else(|| "weilliptic_tcrypt_contract".into());
-    ledger.source.evidence_relation = "weilliptic_auditor_transaction_acknowledgments".into();
+    ledger.source.evidence_relation = "weilliptic_auditor_persisted_receipts".into();
     Ok(Json(serde_json::to_value(ledger)?))
 }
 

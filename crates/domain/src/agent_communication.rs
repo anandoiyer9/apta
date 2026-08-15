@@ -86,6 +86,7 @@ pub struct CommunicationEvidence {
     pub payload_sha256: String,
     pub previous_record_sha256: Option<String>,
     pub external_receipt_id: Option<String>,
+    pub receipt_location: Option<i64>,
     pub signature_algorithm: Option<String>,
     pub block_height: Option<i64>,
     pub batch_id: Option<String>,

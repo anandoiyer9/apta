@@ -6,7 +6,7 @@ or authenticated human lending authority implemented on `main`.
 
 | Capability | Apta implementation | Success condition |
 | --- | --- | --- |
-| Execution receipts | Official WADK wallet client `audit_with_result` (or direct execution of the active official auditor address) | The wallet-authorized audit transaction is finalized and its block, batch, transaction index, result commitment, and receipt identifier are returned |
+| Execution receipts | Official WADK wallet client executing the auditor applet's `validate_and_persist_receipt` method | The auditor validates the safe content hash and returns its platform-issued receipt ID and storage location |
 | Agent handoff protection | Deployed TCrypt `mask(text)` and `unmask(hash, location)` | Every selected field is tokenized, the protected JSON contains the returned token, and an authorized-edge unmask round trip matches |
 | Durable human gate | Apta mortgage StepAgent plus Cerebrum FlowRegistry | The applet pauses at `HumanUnderwritingAuthority`, the commitment-only context is persisted, and a later human attachment resumes to `Done` |
 
@@ -97,6 +97,14 @@ protected ten fields across four handoffs through twenty finalized mask/unmask c
 StepAgent paused at block `896858`, and the human attachment and completed-context
 deletion finalized at blocks `896878` and `896897`.
 
+On 2026-08-15, the current auditor interface was inspected through the official CLI. Apta
+switched the visual handoff ledger from the generic `audit(log)` mutation to
+`validate_and_persist_receipt(org, subgroup, hash, content)`. A live PostgreSQL-backed
+run protected all four displayed handoffs with TCrypt and received four distinct auditor
+receipt IDs. The auditor returned storage location `131073` for each receipt. The API now
+fails closed unless every TCrypt round trip is verified and every auditor call returns a
+non-empty platform receipt ID.
+
 
 ## Pinned SDK and bounded compatibility patch
 
@@ -106,9 +114,9 @@ The official public WADK is a submodule pinned to release `0.1.4`, commit
 WADK 0.1.4 does not expose the transaction result returned by every operation used here.
 `vendor/weilliptic-wallet-patched` is a bounded copy of its Rust wallet crate. The exact
 changes are recorded in `APTA_PATCHES.md`: preserve the minted wallet address, improve
-HTTP errors, return the already-received audit transaction result, and return the
-already-received FlowRegistry transaction results. Wallet parsing, signing, WIDL encoding,
-contract invocation, and network transport remain Weilliptic code.
+HTTP errors, expose the auditor's persisted receipt response, and return the
+already-received FlowRegistry transaction results. Wallet parsing, signing, WIDL
+encoding, contract invocation, and network transport remain Weilliptic code.
 
 ## Data boundary
 
@@ -121,15 +129,15 @@ form reviewer rationale are excluded.
 The TCrypt route reads a current synthetic Apta case and protects ten fields over four
 representative boundaries:
 
-1. application intake to credit agent;
-2. document agent to income agent;
-3. credit agent to decision agent; and
-4. appraisal agent to actuarial pricing agent.
+1. document intelligence agent to three-bureau credit agent;
+2. three-bureau credit agent to pricing agent;
+3. income agent to decision agent; and
+4. appraisal agent to decision agent.
 
-The browser receives the tokenized payload, commitments, finalized contract-result
-commitments, and round-trip result. TCrypt's query calls do not return a non-zero block
-height, so Apta does not present one. The browser never receives TCrypt recovery keys, persistence identifiers, or
-unmasked values from the proof endpoint.
+The browser receives the tokenized payload, commitments, TCrypt field locations and
+reference commitments, finalized query-result commitments, and round-trip result. TCrypt's
+query calls do not return a non-zero block height, so Apta does not present one. The
+browser never receives TCrypt recovery keys or unmasked values from the proof endpoint.
 
 The Cerebrum `ExecutionContext` is commitment-only. It contains the opaque application and
 approval references, decision version, workflow/policy versions, and evidence-manifest

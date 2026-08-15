@@ -13,8 +13,11 @@ SDK does not expose the proof data needed by this demo:
 2. HTTP submission failures retain the response status and body so an operator
    can distinguish authentication, validation, and platform failures.
 3. `WeilClient::audit_with_result` performs a blocking audit submission and
-   returns the SDK's `TransactionResult` (status, block height, batch ID, and
-   transaction index). The existing non-blocking `audit` method is unchanged.
+   returns the SDK's `TransactionResult`. The additive
+   `persist_audit_receipt_with_result` invokes the auditor's documented
+   `validate_and_persist_receipt` interface and preserves the returned receipt
+   ID and location in the transaction result. The existing non-blocking
+   `audit` method is unchanged.
 4. FlowRegistry persistence and deletion have additive `*_with_result` methods
    that validate the same contract result as upstream while returning the
    already-received `TransactionResult` for durable-control evidence.

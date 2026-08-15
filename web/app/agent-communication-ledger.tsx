@@ -56,6 +56,7 @@ type AgentCommunication = {
     payload_sha256: string;
     previous_record_sha256: string | null;
     external_receipt_id: string | null;
+    receipt_location: number | null;
     signature_algorithm: string | null;
     block_height: number | null;
     batch_id: string | null;
@@ -195,7 +196,7 @@ export function AgentCommunicationLedgerView({
           <div><small>Recorded handoffs</small><strong>{ledger.communications.length}</strong><span>{ledger.workflow_id}</span></div>
           <div><small>Restricted-data hops</small><strong>{metrics.restricted}</strong><span>Purpose-scoped agent tasks</span></div>
           <div><small>TCrypt envelopes</small><strong>{metrics.protected}</strong><span>{metrics.protected ? "Payload protection recorded" : "Transport controls only"}</span></div>
-          <div><small>External receipts</small><strong>{metrics.receipts}</strong><span>{metrics.receipts ? "Platform-finalized evidence" : "Institution-custodied logs"}</span></div>
+          <div><small>External receipts</small><strong>{metrics.receipts}</strong><span>{metrics.receipts ? "Auditor-issued persisted evidence" : "Institution-custodied logs"}</span></div>
         </div>
       )}
 
@@ -222,7 +223,10 @@ export function AgentCommunicationLedgerView({
               const isExpanded = expanded.has(communication.handoff_id);
               const protectedByTcrypt = communication.payload.protection_provider === "tcrypt";
               const hasReceipt = Boolean(communication.evidence.external_receipt_id);
-              const receiptFinalized = communication.evidence.verification_status.includes("finalized");
+              const receiptVerified = hasReceipt && (
+                communication.evidence.verification_status.includes("persisted")
+                || communication.evidence.verification_status.includes("finalized")
+              );
               return (
                 <article className={`communication-block ${protectedByTcrypt ? "communication-protected" : "communication-conventional"}`} key={communication.handoff_id}>
                   <div className="communication-step-rail">
@@ -270,15 +274,15 @@ export function AgentCommunicationLedgerView({
                       <section className="record-evidence">
                         <div className="evidence-box-title">
                           <div><small>ACTION EVIDENCE</small><strong>{hasReceipt ? "Weilliptic receipt" : "Application log record"}</strong></div>
-                          <span className={receiptFinalized ? "evidence-good" : "evidence-neutral"}>{receiptFinalized ? "FINALIZED" : hasReceipt ? "UNVERIFIED" : "MUTABLE"}</span>
+                          <span className={receiptVerified ? "evidence-good" : "evidence-neutral"}>{receiptVerified ? "PERSISTED" : hasReceipt ? "UNVERIFIED" : "MUTABLE"}</span>
                         </div>
                         <dl>
                           <div><dt>{hasReceipt ? "Receipt ID" : "Log record"}</dt><dd>{communication.evidence.external_receipt_id ?? communication.evidence.record_id}</dd></div>
                           <div><dt>Custody</dt><dd>{label(communication.evidence.custody_model)}</dd></div>
                           <div><dt>Payload hash</dt><dd>{shortHash(communication.evidence.payload_sha256)}</dd></div>
-                          {hasReceipt && <div><dt>Chain position</dt><dd>{communication.evidence.block_height ? `Block ${communication.evidence.block_height}` : "Finalization recorded"}{communication.evidence.batch_id ? ` · ${communication.evidence.batch_id}` : ""}</dd></div>}
+                          {hasReceipt && <div><dt>Auditor storage</dt><dd>{communication.evidence.receipt_location !== null ? `Location ${communication.evidence.receipt_location}` : "Persisted"}</dd></div>}
                         </dl>
-                        <p>{hasReceipt ? "The platform receipt binds this action to its actor, protected payload commitment, and chain position." : "This record supports observability and replay, but remains under the institution&apos;s administrative custody."}</p>
+                        <p>{hasReceipt ? "The platform-issued receipt binds this action to its actor and protected payload commitment; its ID and storage location come directly from the auditor applet." : "This record supports observability and replay, but remains under the institution&apos;s administrative custody."}</p>
                       </section>
                     </div>
 

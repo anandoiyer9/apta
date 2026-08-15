@@ -1087,7 +1087,7 @@ function Audit({ loan, apiStatus }: { loan: LoanCase; apiStatus: "checking" | "c
 
   return <div className="audit-demo">
     <section className="panel execution-posture posture-weilliptic">
-      <div><span>Live Weilliptic proof plane</span><h2>Same mortgage controls · stronger transport and execution evidence</h2><p>Apta keeps the same bounded agents and human lending authority. The Weilliptic branch adds TCrypt field protection, wallet-authorized WeilChain audit transactions, and a durable Cerebrum human gate.</p></div>
+      <div><span>Live Weilliptic proof plane</span><h2>Same mortgage controls · stronger transport and execution evidence</h2><p>Apta keeps the same bounded agents and human lending authority. The Weilliptic branch adds TCrypt field protection, wallet-authorized auditor receipts, and a durable Cerebrum human gate.</p></div>
       <div className="posture-controls"><span>✓ No sandbox fallback</span><span>✓ Official WADK pinned</span><span>✓ Raw PII excluded from receipts</span><span>{allLiveVerified ? "✓ All paths live verified" : "○ Run each live proof"}</span></div>
     </section>
 
@@ -1095,7 +1095,7 @@ function Audit({ loan, apiStatus }: { loan: LoanCase; apiStatus: "checking" | "c
 
     <section className="panel live-proof-control">
       <SectionTitle title="Weilliptic control plane" kicker="Values below come from the running Rust API and configured platform contracts" action={<Pill tone={allLiveVerified ? "good" : status ? "warn" : "neutral"}>{allLiveVerified ? "all live verified" : status ? "ready for live proof" : "connecting"}</Pill>} />
-      <div className="live-capability-grid">{capabilityRows.map(([name, configured, live, implementation]) => <div key={name}><span>{name}</span><strong>{live ? "Live transaction verified" : configured ? "Configured · awaiting run" : "Not configured"}</strong><small>{implementation}</small><Pill tone={live ? "good" : configured ? "warn" : "bad"}>{live ? "verified" : configured ? "ready" : "blocked"}</Pill></div>)}</div>
+      <div className="live-capability-grid">{capabilityRows.map(([name, configured, live, implementation]) => <div key={name}><span>{name}</span><strong>{live ? "Live platform proof verified" : configured ? "Configured · awaiting run" : "Not configured"}</strong><small>{implementation}</small><Pill tone={live ? "good" : configured ? "warn" : "bad"}>{live ? "verified" : configured ? "ready" : "blocked"}</Pill></div>)}</div>
       <div className="live-contract-strip"><Manifest label="Wallet" value={status?.runtime.wallet_address ?? "Not loaded"} /><Manifest label="TCrypt contract" value={status?.runtime.tcrypt_contract_id ?? "Not configured"} /><Manifest label="StepAgent contract" value={status?.runtime.step_agent_contract_id ?? "Not configured"} /><Manifest label="FlowRegistry" value={status?.runtime.flow_registry_contract_id ?? "Not configured"} /></div>
       <div className="live-proof-actions"><span>Use the ledger below to run TCrypt and receipt every recorded handoff.</span><button disabled={working !== null} onClick={openHumanGate}>{working === "cerebrum" ? "Persisting human gate…" : "Open durable human gate"}</button></div>
     </section>

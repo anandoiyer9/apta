@@ -142,6 +142,7 @@ impl AgentCommunicationRepository for MemoryCaseRepository {
                                 format!("memory-demo-{}-{:02}", application_id, sequence - 1)
                             }),
                             external_receipt_id: None,
+                            receipt_location: None,
                             signature_algorithm: None,
                             block_height: None,
                             batch_id: None,
@@ -342,6 +343,7 @@ fn row_to_communication(row: sqlx::postgres::PgRow) -> Result<AgentCommunication
                 .unwrap_or(payload_sha256),
             previous_record_sha256: row.try_get("previous_record_sha256")?,
             external_receipt_id,
+            receipt_location: None,
             signature_algorithm: row.try_get("signature_algorithm")?,
             block_height: row.try_get("block_height")?,
             batch_id: row.try_get("batch_id")?,
