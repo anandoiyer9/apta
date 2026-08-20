@@ -1,12 +1,12 @@
 # Apta mortgage operations workbench
 
-The workbench is the non-voice operating surface for the Rust mortgage control plane. It includes the pipeline, case workspace, workflow map, evidence lineage, approval center, compliance/delivery console, and redacted event wire.
+The workbench is the non-voice operating surface for the Rust mortgage control plane. Its default experience is database-backed: an 80-file pipeline, loan decision file, visual agent communication map, human sign-off center, and fair-lending investigation workspace. Application submission, controlled underwriting, evidence graph, and the technical event wire remain available as focused control slices.
 
-The UI always identifies the included records as synthetic. When the Rust API is running at `NEXT_PUBLIC_APTA_API_BASE`, the header reports a live connection and controlled replay also invokes the backend. Without the API, the browser runs the same scripted presentation locally so the demo remains portable.
+Every portfolio row, document preview, bureau report, appraisal comparable, policy retrieval, agent step, communication, recommendation, human task, and compliance record is loaded from the Rust API and PostgreSQL. The browser does not fabricate an operational workflow when the API is unavailable. The prior fixture-based views are retained only as an explicit rollback aid behind `NEXT_PUBLIC_APTA_LEGACY_UI=1`.
 
 ```bash
 npm install
-npm run dev
+NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8080 npm run dev -- --hostname 127.0.0.1
 npm test
 ```
 

@@ -242,7 +242,7 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
 
         let communications = rows
             .into_iter()
-            .map(|row| row_to_communication(row))
+            .map(row_to_communication)
             .collect::<Result<Vec<_>, _>>()?;
 
         Ok(AgentCommunicationLedger {

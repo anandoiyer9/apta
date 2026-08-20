@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { AgentCommunicationLedgerView } from "./agent-communication-ledger";
 import { agents, loanCases, type CaseEvent, type LoanCase, type Tone } from "./demo-data";
+import { OperationalMortgageConsole } from "./operational-mortgage";
 
 const deploymentMode: "baseline" | "weilliptic" = "baseline";
+const legacyDemoViews = process.env.NEXT_PUBLIC_APTA_LEGACY_UI === "1";
 
 type View =
   | "pipeline"
@@ -18,14 +20,14 @@ type View =
   | "audit";
 
 const navItems: { id: View; label: string; short: string; count?: number }[] = [
-  { id: "pipeline", label: "Loan pipeline", short: "PL", count: 6 },
+  { id: "pipeline", label: "Loan pipeline", short: "PL", count: 80 },
   { id: "submission", label: "Application intake", short: "IN", count: 1 },
   { id: "underwriting", label: "Decision workspace", short: "UW", count: 1 },
   { id: "workspace", label: "Loan workspace", short: "LW" },
   { id: "workflow", label: "Workflow map", short: "WF" },
   { id: "evidence", label: "Evidence graph", short: "EV" },
-  { id: "approvals", label: "Approval center", short: "AP", count: 1 },
-  { id: "compliance", label: "Compliance", short: "CO" },
+  { id: "approvals", label: "Approval center", short: "AP", count: 23 },
+  { id: "compliance", label: "Compliance", short: "CO", count: 4 },
   { id: "audit", label: "Under the hood", short: "UH" },
 ];
 
@@ -37,7 +39,7 @@ const viewCopy: Record<View, { eyebrow: string; title: string; description: stri
   workflow: { eyebrow: "Durable orchestration", title: "Workflow map", description: "Bounded specialists run concurrently; deterministic Rust code applies every material effect." },
   evidence: { eyebrow: "Evidence lineage", title: "Evidence graph", description: "Trace each material fact from source location through transformations to its decision use." },
   approvals: { eyebrow: "Human authority", title: "Approval center", description: "Review the current decision snapshot, unresolved warnings, evidence, and separation-of-duties result." },
-  compliance: { eyebrow: "Control calendar", title: "Compliance & delivery", description: "Disclosure clocks, changed circumstances, valuation delivery, QC, HMDA, and investor readiness." },
+  compliance: { eyebrow: "Fair lending oversight", title: "Compliance investigations", description: "Reproduce challenged decisions from source documents, credit, policy retrievals, pricing, agent communications, and matched-file analysis." },
   audit: { eyebrow: "Agent execution evidence", title: "Under the hood", description: deploymentMode === "weilliptic" ? "TCrypt-protected handoffs and signed, linked receipts around the same regulated-agent workflow." : "Conventional protected infrastructure with readable task payloads and institution-controlled execution logs." },
 };
 
@@ -196,8 +198,9 @@ type DisclosurePackage = {
 };
 
 export default function Home() {
-  const [view, setView] = useState<View>("workspace");
+  const [view, setView] = useState<View>("pipeline");
   const [selectedLoan, setSelectedLoan] = useState("APT-10428");
+  const [selectedOperationalApplication, setSelectedOperationalApplication] = useState("app_ops_055");
   const [running, setRunning] = useState(false);
   const [completedAgents, setCompletedAgents] = useState<number[]>(agents.map((_, index) => index));
   const [events, setEvents] = useState<CaseEvent[]>(loanCases[0].events);
@@ -208,6 +211,7 @@ export default function Home() {
 
   const selected = loanCases.find((loan) => loan.id === selectedLoan) ?? loanCases[0];
   const copy = viewCopy[view];
+  const operationalView = !legacyDemoViews && ["pipeline", "workspace", "workflow", "approvals", "compliance"].includes(view);
 
   useEffect(() => {
     const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? "http://127.0.0.1:8080";
@@ -302,11 +306,15 @@ export default function Home() {
         <div className="institution">
           <small>Operating entity</small>
           <span>U.S. Retail Mortgage</span>
-          <Pill tone="info">UAT-3 · Demo tenant</Pill>
+          <Pill tone="info">UAT-3 · US-MTG-WEST</Pill>
         </div>
         <nav aria-label="Primary navigation">
           {navItems.map((item) => (
-            <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}>
+            <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => {
+              if (!legacyDemoViews && item.id === "approvals") setSelectedOperationalApplication("app_ops_055");
+              if (!legacyDemoViews && item.id === "compliance") setSelectedOperationalApplication("app_ops_067");
+              setView(item.id);
+            }}>
               <span className="nav-glyph">{item.short}</span>
               <span>{item.label}</span>
               {item.count ? <em>{item.id === "approvals" && approvalStatus !== "Pending" ? 0 : item.count}</em> : null}
@@ -327,32 +335,32 @@ export default function Home() {
 
       <main>
         <header className="topbar">
-          <div className="breadcrumbs"><span>Mortgage operations</span><b>/</b><strong>{view === "pipeline" ? "Pipeline" : view === "submission" ? "APT-10502" : selected.id}</strong></div>
+          <div className="breadcrumbs"><span>Mortgage operations</span><b>/</b><strong>{view === "pipeline" ? "Portfolio" : view === "submission" ? "APT-10502" : operationalView ? selectedOperationalApplication : selected.id}</strong></div>
           <div className="top-actions">
             <span className={`deployment-badge deployment-${deploymentMode}`}>{deploymentMode === "weilliptic" ? "Weilliptic proof layer" : "Current architecture"}</span>
-            <span className={`connection connection-${apiStatus}`}><i />{apiStatus === "connected" ? "Rust API connected" : apiStatus === "checking" ? "Checking API" : "Offline replay mode"}</span>
+            <span className={`connection connection-${apiStatus}`}><i />{apiStatus === "connected" ? "Rust API connected" : apiStatus === "checking" ? "Checking API" : "API unavailable"}</span>
             <button className="icon-button" aria-label="Notifications">3</button>
-            {view !== "submission" && view !== "underwriting" && <button className="primary-button" onClick={runReplay} disabled={running}>{running ? "Running controls…" : "Run mortgage workflow"}</button>}
+            {legacyDemoViews && view !== "submission" && view !== "underwriting" && <button className="primary-button" onClick={runReplay} disabled={running}>{running ? "Running controls…" : "Run mortgage workflow"}</button>}
           </div>
         </header>
 
         <div className="page-heading">
-          <div><span>{view === "workspace" ? `${selected.id} · ${selected.loan.decisionVersion} · ${selected.region}` : copy.eyebrow}</span><h1>{view === "workspace" ? selected.name : copy.title}</h1><p>{view === "workspace" ? `${selected.product} · ${selected.occupancy}` : copy.description}</p></div>
-          {view !== "pipeline" && <div className="heading-aside"><Pill tone={view === "submission" ? "info" : selected.tone}>{view === "submission" ? "Live intake" : selected.stage}</Pill><span>Owner</span><strong>{view === "submission" ? "Maya Chen" : selected.owner}</strong></div>}
+          <div><span>{view === "workspace" && !operationalView ? `${selected.id} · ${selected.loan.decisionVersion} · ${selected.region}` : copy.eyebrow}</span><h1>{view === "workspace" && !operationalView ? selected.name : copy.title}</h1><p>{view === "workspace" && !operationalView ? `${selected.product} · ${selected.occupancy}` : copy.description}</p></div>
+          {view !== "pipeline" && !operationalView && <div className="heading-aside"><Pill tone={view === "submission" ? "info" : selected.tone}>{view === "submission" ? "Live intake" : selected.stage}</Pill><span>Owner</span><strong>{view === "submission" ? "Maya Chen" : selected.owner}</strong></div>}
         </div>
 
         <div className="content-area">
-          {view === "pipeline" && <Pipeline selectedLoan={selectedLoan} onSelect={(id) => { openLoan(id); setView("workspace"); }} />}
+          {view === "pipeline" && (legacyDemoViews ? <Pipeline selectedLoan={selectedLoan} onSelect={(id) => { openLoan(id); setView("workspace"); }} /> : <OperationalMortgageConsole mode="queues" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} />)}
           {view === "submission" && <ApplicationSubmission apiStatus={apiStatus} onToast={setToast} />}
           {view === "underwriting" && <UnderwritingDecision onToast={setToast} onOpenSubmission={() => setView("submission")} />}
-          {view === "workspace" && <Workspace loan={selected} onEvidence={() => setView("evidence")} onApproval={() => setView("approvals")} events={events} approvalStatus={approvalStatus} />}
-          {view === "workflow" && <Workflow loan={selected} running={running} completed={completedAgents} events={events} activeCount={activeCount} />}
+          {view === "workspace" && (legacyDemoViews ? <Workspace loan={selected} onEvidence={() => setView("evidence")} onApproval={() => setView("approvals")} events={events} approvalStatus={approvalStatus} /> : <OperationalMortgageConsole mode="case" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} />)}
+          {view === "workflow" && (legacyDemoViews ? <Workflow loan={selected} running={running} completed={completedAgents} events={events} activeCount={activeCount} /> : <OperationalMortgageConsole mode="workflow" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} />)}
           {view === "evidence" && <EvidenceGraphLive onToast={setToast} onOpenUnderwriting={() => setView("underwriting")} />}
-          {view === "approvals" && <Approvals loan={selected} status={approvalStatus} comment={comment} setComment={setComment} decide={decide} onEvidence={() => setView("evidence")} />}
-          {view === "compliance" && <Compliance loan={selected} />}
+          {view === "approvals" && (legacyDemoViews ? <Approvals loan={selected} status={approvalStatus} comment={comment} setComment={setComment} decide={decide} onEvidence={() => setView("evidence")} /> : <OperationalMortgageConsole mode="approval" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} />)}
+          {view === "compliance" && (legacyDemoViews ? <Compliance loan={selected} /> : <OperationalMortgageConsole mode="compliance" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} />)}
           {view === "audit" && <Audit loan={selected} apiStatus={apiStatus} />}
         </div>
-        <footer className="app-footer"><span>Apta UAT-3</span><span>Portfolio provenance: synthetic identities, documents, bureau data, properties, and decisions</span><span>Market calibration: public May 2026 aggregates</span></footer>
+        <footer className="app-footer"><span>Apta UAT-3</span><span>Portfolio provenance: deterministic synthetic identities, documents, bureau reports, properties, workflows, and decisions</span><span>Operational records: PostgreSQL · main branch conventional custody</span></footer>
       </main>
       {toast && <div className="toast" role="status"><span>✓</span>{toast}</div>}
     </div>

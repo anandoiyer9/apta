@@ -836,6 +836,78 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn operational_api_enforces_identity_roles_and_live_persistence_boundary() {
+        let app = test_app();
+        let missing_identity = app
+            .clone()
+            .oneshot(
+                Request::get("/api/operations/queues?queue=all&page=1&page_size=20")
+                    .body(Body::empty())
+                    .expect("queue request"),
+            )
+            .await
+            .expect("missing identity response");
+        assert_eq!(missing_identity.status(), StatusCode::UNAUTHORIZED);
+
+        let queue = app
+            .clone()
+            .oneshot(
+                Request::get("/api/operations/queues?queue=all&page=1&page_size=20")
+                    .header("x-apta-principal-id", "maya_chen")
+                    .body(Body::empty())
+                    .expect("authorized queue request"),
+            )
+            .await
+            .expect("queue response");
+        assert_eq!(queue.status(), StatusCode::OK);
+        let queue: serde_json::Value = serde_json::from_slice(
+            &to_bytes(queue.into_body(), usize::MAX)
+                .await
+                .expect("queue body"),
+        )
+        .expect("queue JSON");
+        assert_eq!(queue["actor"]["principal_id"], "maya_chen");
+        assert_eq!(queue["actor"]["can_start_workflow"], true);
+        assert_eq!(queue["actor"]["can_determine"], false);
+        assert_eq!(queue["synthetic_data"], true);
+
+        let forbidden_compliance = app
+            .clone()
+            .oneshot(
+                Request::get("/api/operations/applications/app_demo_001/compliance")
+                    .header("x-apta-principal-id", "maya_chen")
+                    .body(Body::empty())
+                    .expect("forbidden compliance request"),
+            )
+            .await
+            .expect("forbidden compliance response");
+        assert_eq!(forbidden_compliance.status(), StatusCode::FORBIDDEN);
+
+        let compliance = app
+            .clone()
+            .oneshot(
+                Request::get("/api/operations/applications/app_demo_001/compliance")
+                    .header("x-apta-principal-id", "ada_brooks")
+                    .body(Body::empty())
+                    .expect("compliance request"),
+            )
+            .await
+            .expect("compliance response");
+        assert_eq!(compliance.status(), StatusCode::OK);
+
+        let memory_processing_boundary = app
+            .oneshot(
+                Request::post("/api/operations/applications/app_demo_001/process")
+                    .header("x-apta-principal-id", "maya_chen")
+                    .body(Body::empty())
+                    .expect("processing request"),
+            )
+            .await
+            .expect("processing response");
+        assert_eq!(memory_processing_boundary.status(), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
     async fn agent_communication_ledger_is_sourced_from_repository_records() {
         let response = test_app()
             .oneshot(

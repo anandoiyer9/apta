@@ -29,17 +29,22 @@ schemas are:
 - `apta_collateral` — appraisals, comparable sales, title, flood, insurance, and
   project checks.
 - `apta_documents` — document inventory, versions, extraction jobs, and
-  field-level provenance.
+  field-level provenance. `document_contents` holds the synthetic source text
+  and extracted fields displayed by the controlled document viewer.
 - `apta_decisioning` — immutable decision inputs, verified facts, deterministic
   calculations, product policy findings, AUS-style outputs, agent
   recommendations, human determinations, stable reasons, and conditions.
 - `apta_agent` — agent definitions, workflow steps, real run records, tool calls,
   handoffs, and human-authority tasks.
-- `apta_compliance` — ECOA/FCRA/TRID/HMDA/privacy checks and fair-lending review.
+- `apta_compliance` — ECOA/FCRA/TRID/HMDA/privacy checks, versioned policy
+  documents and sections, policy retrievals, APOR/HPML pricing assessments,
+  complaints, matched-file comparators, protected monitoring data, and
+  fair-lending investigations.
 - `apta_evidence` — frozen evidence manifests, lineage, receipt lifecycle,
   graph-verification runs, selective-disclosure packages, conventional execution
   records, and handoff protection metadata.
-- `apta_demo` — presentation-friendly read-only views.
+- `apta_demo` — presentation-friendly read-only views, including
+  `operational_queue`, the source for every default work-queue row.
 
 The `public` schema retains compatibility portfolio snapshots and document bytes.
 The live `APT-10502` submission, underwriting, human determination, and evidence
@@ -52,7 +57,7 @@ From the repository directory:
 ```bash
 DATABASE_URL=postgres://anandr@127.0.0.1:5432/apta \
 APP_BIND=127.0.0.1:8310 \
-APP_CORS_ORIGINS=http://localhost:4310 \
+APP_CORS_ORIGINS=http://127.0.0.1:4310 \
 cargo run -p apta-api
 ```
 
@@ -60,10 +65,19 @@ In a second terminal:
 
 ```bash
 cd web
-NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8310 npm run dev -- --port 4310
+NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8310 npm run dev -- --hostname 127.0.0.1 --port 4310
 ```
 
-Open `http://localhost:4310`.
+Open `http://127.0.0.1:4310`.
+
+The default workflow demonstration starts in **Loan pipeline**. The seed contains
+exactly 80 normalized applications distributed across not-processed, processing,
+human-review, approved, and declined queues. As Maya Chen, start a not-processed
+file; the API persists seven agent runs, six handoffs, conventional execution
+records, a recommendation, decision factors, policy retrievals, compliance
+checks, and a human-authority task. Use **Approval center** as Robert Ellis to
+record the final determination. Use **Compliance** to open the seeded challenged
+decline for `app_ops_067`.
 
 For a clean end-to-end run, open **Application intake**, submit `APT-10502`,
 continue to **Decision workspace**, run the specialist evaluation, switch to
@@ -72,6 +86,37 @@ The seeded local row intentionally starts at `application_in_progress` so every
 material record shown in that demonstration is created by the live actions.
 
 ## Useful DBeaver demo queries
+
+Operational queue counts:
+
+```sql
+SELECT queue_category, count(*)
+FROM apta_demo.operational_queue
+GROUP BY queue_category
+ORDER BY queue_category;
+```
+
+Applications awaiting human sign-off:
+
+```sql
+SELECT loan_number, borrower_name, city, state_code, loan_amount_cents / 100.0 AS loan_amount,
+       representative_score, calculated_dti_bps / 100.0 AS dti_percent,
+       calculated_ltv_bps / 100.0 AS ltv_percent, proposed_disposition,
+       assigned_owner, due_at
+FROM apta_demo.operational_queue
+WHERE queue_category = 'human_review'
+ORDER BY due_at, loan_number;
+```
+
+Applications not yet processed:
+
+```sql
+SELECT application_id, loan_number, borrower_name, property_address_masked,
+       loan_amount_cents / 100.0 AS loan_amount, risk_tier, assigned_owner
+FROM apta_demo.operational_queue
+WHERE queue_category = 'unprocessed'
+ORDER BY stage_age_hours DESC;
+```
 
 Portfolio summary:
 
