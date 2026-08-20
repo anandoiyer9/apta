@@ -3,12 +3,14 @@ use thiserror::Error;
 
 mod agent_communication;
 mod evidence_graph;
+mod operations;
 mod submission;
 mod trust;
 mod underwriting;
 
 pub use agent_communication::*;
 pub use evidence_graph::*;
+pub use operations::*;
 pub use submission::*;
 pub use trust::*;
 pub use underwriting::*;

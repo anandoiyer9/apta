@@ -3,11 +3,14 @@ use std::sync::Arc;
 use apta_domain::{
     AgentCommunicationLedger, AgentKind, ApplicationDetail, ApplicationId, ApprovalAction,
     ApprovalCommand, ApprovalRequest, ApprovalRequirement, ApprovalStatus, AuthoritySnapshot,
-    CommitmentRef, DataClassification, DecisionFactor, Disposition, EvidenceRef, PortfolioMetrics,
+    CommitmentRef, ComplianceCaseReview, DataClassification, DecisionFactor, Disposition,
+    EvidenceRef, OperationalCaseReview, OperationalDeterminationCommand,
+    OperationalDeterminationResult, OperationalQueueKind, OperationalQueuePage, PortfolioMetrics,
     PortfolioView, PrincipalRef, PrincipalType, ReceiptFailurePolicy, ReceiptHandling,
     ReceiptRecord, ReceiptRequest, ReceiptSubject, SubmissionValidationError, TimelineEvent,
-    TrustError, VerificationResult, VerificationStatus, WorkStatus, WorkflowRunResult,
-    WorkflowSnapshot, WorkflowStage, canonical_commitment, canonical_evidence_commitment,
+    TrustError, VerificationResult, VerificationStatus, WorkStatus, WorkflowProcessingResult,
+    WorkflowRunResult, WorkflowSnapshot, WorkflowStage, canonical_commitment,
+    canonical_evidence_commitment,
 };
 use apta_storage::{DynMortgageRepository, StorageError};
 use async_trait::async_trait;
@@ -259,6 +262,65 @@ impl LoanEngine {
         id: &str,
     ) -> Result<AgentCommunicationLedger, OrchestratorError> {
         Ok(self.repository.agent_communication_ledger(id).await?)
+    }
+
+    pub async fn operational_queue(
+        &self,
+        principal_id: &str,
+        queue: OperationalQueueKind,
+        page: u32,
+        page_size: u32,
+        search: Option<&str>,
+    ) -> Result<OperationalQueuePage, OrchestratorError> {
+        Ok(self
+            .repository
+            .operational_queue(principal_id, queue, page, page_size, search)
+            .await?)
+    }
+
+    pub async fn operational_case_review(
+        &self,
+        application_id: &str,
+        principal_id: &str,
+    ) -> Result<OperationalCaseReview, OrchestratorError> {
+        Ok(self
+            .repository
+            .operational_case_review(application_id, principal_id)
+            .await?)
+    }
+
+    pub async fn compliance_case_review(
+        &self,
+        application_id: &str,
+        principal_id: &str,
+    ) -> Result<ComplianceCaseReview, OrchestratorError> {
+        Ok(self
+            .repository
+            .compliance_case_review(application_id, principal_id)
+            .await?)
+    }
+
+    pub async fn process_operational_application(
+        &self,
+        application_id: &str,
+        principal_id: &str,
+    ) -> Result<WorkflowProcessingResult, OrchestratorError> {
+        Ok(self
+            .repository
+            .process_operational_application(application_id, principal_id, Utc::now())
+            .await?)
+    }
+
+    pub async fn determine_operational_application(
+        &self,
+        application_id: &str,
+        principal_id: &str,
+        command: OperationalDeterminationCommand,
+    ) -> Result<OperationalDeterminationResult, OrchestratorError> {
+        Ok(self
+            .repository
+            .determine_operational_application(application_id, principal_id, command, Utc::now())
+            .await?)
     }
 
     /// Run a deterministic, offline constellation replay. Independent specialists execute
