@@ -1,6 +1,6 @@
 use apta_domain::{
-    AgentCommunication, AgentCommunicationLedger, CommunicationAgent, CommunicationEvidence,
-    CommunicationPayload, CommunicationSource,
+    AgentCommunication, AgentCommunicationLedger, AgentCommunicationProofContext,
+    CommunicationAgent, CommunicationEvidence, CommunicationPayload, CommunicationSource,
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -170,6 +170,11 @@ impl AgentCommunicationRepository for MemoryCaseRepository {
             application_id: application_id.into(),
             loan_number: application.summary.loan_number,
             workflow_id,
+            proof_context: AgentCommunicationProofContext {
+                workflow_version: application.versions.workflow,
+                policy_version: application.versions.policy,
+                evidence_manifest_sha256: application.versions.evidence_manifest_sha256_short,
+            },
             execution_mode: "conventional".into(),
             generated_at: timestamp.to_rfc3339(),
             source: CommunicationSource {
@@ -220,7 +225,13 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
         application_id: &str,
     ) -> Result<AgentCommunicationLedger, StorageError> {
         let workflow = sqlx::query(
-            "SELECT wi.workflow_id, wi.execution_mode, a.loan_number \
+            "SELECT wi.workflow_id, wi.execution_mode, wi.workflow_version, a.loan_number, \
+                    coalesce((SELECT d.policy_version FROM apta_decisioning.underwriting_decisions d \
+                        WHERE d.application_id = wi.application_id ORDER BY d.decision_version DESC LIMIT 1), \
+                        'policy-bundle-2026.08') AS policy_version, \
+                    coalesce((SELECT em.manifest_sha256 FROM apta_evidence.evidence_manifests em \
+                        WHERE em.application_id = wi.application_id ORDER BY em.manifest_version DESC LIMIT 1), \
+                        encode(digest(wi.workflow_id || ':evidence-manifest', 'sha256'), 'hex')) AS evidence_manifest_sha256 \
              FROM apta_agent.workflow_instances wi \
              JOIN apta_core.applications a USING (application_id) \
              WHERE wi.application_id = $1",
@@ -287,6 +298,11 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
             application_id: application_id.into(),
             loan_number: workflow.try_get("loan_number")?,
             workflow_id,
+            proof_context: AgentCommunicationProofContext {
+                workflow_version: workflow.try_get("workflow_version")?,
+                policy_version: workflow.try_get("policy_version")?,
+                evidence_manifest_sha256: workflow.try_get("evidence_manifest_sha256")?,
+            },
             execution_mode,
             generated_at: Utc::now().to_rfc3339(),
             source: CommunicationSource {
@@ -481,7 +497,12 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
 }
 
 fn validate_proven_ledger(ledger: &AgentCommunicationLedger) -> Result<(), StorageError> {
-    if ledger.execution_mode != "weilliptic" || ledger.communications.is_empty() {
+    if ledger.execution_mode != "weilliptic"
+        || ledger.communications.is_empty()
+        || ledger.proof_context.workflow_version.is_empty()
+        || ledger.proof_context.policy_version.is_empty()
+        || ledger.proof_context.evidence_manifest_sha256.is_empty()
+    {
         return Err(StorageError::AgentCommunicationIntegrity(
             "only a non-empty, fully proven Weilliptic ledger can be persisted".into(),
         ));

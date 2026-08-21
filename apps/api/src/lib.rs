@@ -582,7 +582,6 @@ async fn prove_agent_communications(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let application = state.engine.application(&id).await?;
     let mut ledger = state.engine.agent_communication_ledger(&id).await?;
     if ledger.execution_mode == "weilliptic"
         && ledger.communications.iter().all(|communication| {
@@ -666,9 +665,9 @@ async fn prove_agent_communications(
             .weilliptic
             .audit_event(
                 &id,
-                &application.versions.workflow,
-                &application.versions.policy,
-                &application.versions.evidence_manifest_sha256_short,
+                &ledger.proof_context.workflow_version,
+                &ledger.proof_context.policy_version,
+                &ledger.proof_context.evidence_manifest_sha256,
                 previous_receipt_sha256.as_deref(),
                 &event,
             )

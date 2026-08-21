@@ -9,10 +9,18 @@ pub struct AgentCommunicationLedger {
     pub application_id: String,
     pub loan_number: String,
     pub workflow_id: String,
+    pub proof_context: AgentCommunicationProofContext,
     pub execution_mode: String,
     pub generated_at: String,
     pub source: CommunicationSource,
     pub communications: Vec<AgentCommunication>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AgentCommunicationProofContext {
+    pub workflow_version: String,
+    pub policy_version: String,
+    pub evidence_manifest_sha256: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

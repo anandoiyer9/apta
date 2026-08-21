@@ -68,6 +68,11 @@ type AgentCommunicationLedger = {
   application_id: string;
   loan_number: string;
   workflow_id: string;
+  proof_context: {
+    workflow_version: string;
+    policy_version: string;
+    evidence_manifest_sha256: string;
+  };
   execution_mode: string;
   generated_at: string;
   source: {
@@ -310,6 +315,9 @@ export function AgentCommunicationLedgerView({
             })}
           </div>
           <footer className="ledger-provenance">
+            <div><small>Workflow version</small><code>{ledger.proof_context.workflow_version}</code></div>
+            <div><small>Policy version</small><code>{ledger.proof_context.policy_version}</code></div>
+            <div><small>Evidence manifest</small><code>{shortHash(ledger.proof_context.evidence_manifest_sha256)}</code></div>
             <div><small>Projection</small><code>{ledger.source.projection}</code></div>
             <div><small>Handoffs</small><code>{ledger.source.handoff_relation}</code></div>
             <div><small>Protection</small><code>{ledger.source.protection_relation}</code></div>
