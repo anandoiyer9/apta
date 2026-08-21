@@ -20,8 +20,8 @@ There is no local receipt signer, TCrypt substitute, fabricated chain response, 
 fallback. `GET /api/weilliptic/status` reports a capability as live-verified only after a
 real call succeeds in the current API process.
 
-Current public contracts on reprovisioned us-west pod
-`POD_83d8d0a1ecd94978afd1c7725580bcbe` (verified 2026-08-14):
+Historical public contracts on the retired us-west pod
+`POD_83d8d0a1ecd94978afd1c7725580bcbe` (verified 2026-08-14; do not reuse after restart):
 
 | Contract | Address |
 | --- | --- |
@@ -35,8 +35,14 @@ deployment record's `name` field. The Apta-owned mortgage contracts therefore pu
 distinct interface names `AptaMortgageStepAgent` and `AptaMortgageFlowRegistry`. Their
 method signatures and stable contract addresses are unchanged.
 
-The StepAgent's inspected public owner is the address in the supplied `gaccount0.wc`
-export: `d9290afd2aee7943a1250ff256ad5961968767df8cfbbcfeadc9b4907b17f9020c4c9752`.
+The 2026-08-14 StepAgent owner shown below was created with the then-designated
+`gaccount0.wc` export. That is historical deployment evidence, not the wallet authorized
+for the current generation.
+
+All current deployment, SDK, receipt, TCrypt, and platform operations use the designated
+Vistara wallet at
+`/Users/anandr/Downloads/Vistara-Wallets/Manu-EngineeringDirector-Vistara.wc`. The wallet
+is loaded only at runtime and is never copied into the repository or printed by Apta.
 
 The platform FlowRegistry build tested before reprovisioning used the documented
 `namespace:flow_id` composite key, but its collection runtime rejected `:` as reserved.
