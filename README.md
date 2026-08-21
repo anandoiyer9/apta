@@ -22,6 +22,7 @@ The banker-facing operating surface follows an **80-application retail conventio
 - Axum REST endpoints and a server-sent-event stream for redacted case activity.
 - A responsive mortgage operations workbench with pipeline, loan workspace, workflow map, evidence graph, approval center, compliance/delivery console, and under-the-hood event wire.
 - On `weilliptic-v2`, a live Weilliptic adapter that issues wallet-authorized WeilChain receipt transactions, protects selected current-case handoffs when an active TCrypt applet is configured, and persists a commitment-only Cerebrum StepAgent pause at human underwriting authority. No local proof fallback is available on this branch.
+- A Charaka-style agent communication ledger on the operational workflow screen. Its live proof action TCrypt-protects every persisted handoff field, obtains an auditor-issued receipt for every handoff, and durably projects the returned tokenized payload, receipt ID/location, and mask/unmask transaction evidence into PostgreSQL. A fresh repository read must reproduce the proof before the UI labels it finalized.
 - Database-derived work queues for 80 applications, with search, pagination, assignment, stage age, SLA, credit, ratios, conditions, and compliance signals.
 - A live seven-agent operational workflow covering document intelligence, three-bureau credit, income and employment, appraisal and local comparables, actuarial risk/pricing, compliance, and grounded decision explanation. Six persisted handoffs lead to a separate human-authority step.
 - Loan-officer and senior-underwriter workspaces with source-document inspection, three individual bureau reports, deterministic DTI/LTV, appraisal comparables, APOR/HPML context, applied policy retrievals, separation of duties, and final approve/decline/suspend controls.
@@ -129,6 +130,8 @@ For the two-browser presentation, use the exact worktree and port commands in th
 | `POST` | `/api/operations/applications/{id}/determine` | Authorized final human determination with specific decline reasons |
 | `GET` | `/api/operations/applications/{id}/compliance` | Compliance investigation, fair-lending comparators, complaint, and adverse-action review |
 | `GET` | `/api/applications/{id}` | Complete synthetic case workspace |
+| `GET` | `/api/applications/{id}/agent-communications` | Database projection of agent-to-agent handoffs, data-in-flight posture, and action evidence |
+| `POST` | `/api/applications/{id}/agent-communications` | TCrypt-protect and auditor-receipt every persisted handoff; persist only after the complete proof set finalizes |
 | `GET` | `/api/applications/{id}/submission` | Borrower/operator submission workspace; requires `X-Apta-Principal-Id` |
 | `POST` | `/api/applications/{id}/submission` | Idempotent borrower submission; requires principal, expected-version, idempotency, and correlation headers |
 | `POST` | `/api/applications/{id}/submission/receipt/reconcile` | Authorized operator receipt reconciliation |

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 
 const base = process.env.APTA_WEILLIPTIC_API_BASE ?? "http://127.0.0.1:8311";
 const applicationId = process.env.APTA_DEMO_APPLICATION_ID ?? "app_demo_001";
+const proofApplicationId = process.env.APTA_PROOF_APPLICATION_ID ?? "app_ops_055";
 
 function requireGate(condition, message) {
   if (!condition) throw new Error(`PREFLIGHT FAILED: ${message}`);
@@ -40,19 +41,35 @@ requireGate(Boolean(proof?.chain_receipt_id), "receipt has no chain receipt iden
 requireGate(receipt.receipt_id === proof.chain_receipt_id, "displayed receipt ID is not the auditor-returned receipt ID");
 requireGate(!receipt.receipt_id.startsWith("weilchain-receipt:"), "receipt ID was locally synthesized");
 
-const handoffResponse = await json(`/api/applications/${applicationId}/weilliptic/handoffs`, { method: "POST" });
-const handoffs = handoffResponse.protected_handoffs;
-const fieldProofs = handoffs.flatMap((handoff) => handoff.field_protections);
-requireGate(handoffs.length === 4, `expected 4 protected handoffs, got ${handoffs.length}`);
-requireGate(fieldProofs.length === 10, `expected 10 protected fields, got ${fieldProofs.length}`);
-requireGate(handoffs.every((handoff) => handoff.roundtrip_verified), "a TCrypt handoff failed round-trip verification");
+const ledgerBefore = await json(`/api/applications/${proofApplicationId}/agent-communications`);
+requireGate(ledgerBefore.execution_mode === "conventional", `${proofApplicationId} already contains persisted proof; select a fresh conventional workflow`);
+requireGate(ledgerBefore.communications.length > 0, `${proofApplicationId} has no persisted agent handoffs`);
+requireGate(ledgerBefore.communications.every((handoff) => handoff.payload.protection_provider === "none"), "preflight workflow already contains a protected handoff");
+requireGate(ledgerBefore.communications.every((handoff) => !handoff.evidence.external_receipt_id), "preflight workflow already contains an external receipt");
+
+const provenLedger = await json(`/api/applications/${proofApplicationId}/agent-communications`, { method: "POST" });
+const handoffs = provenLedger.communications;
+const fieldProofs = handoffs.flatMap((handoff) => handoff.payload.protection_evidence);
+const expectedProtectedFields = ledgerBefore.communications.reduce(
+  (count, handoff) => count + Object.keys(handoff.payload.safe_view).length,
+  0,
+);
+requireGate(provenLedger.execution_mode === "weilliptic", "protected ledger did not enter Weilliptic execution mode");
+requireGate(handoffs.length === ledgerBefore.communications.length, "protected ledger changed the recorded handoff count");
+requireGate(fieldProofs.length === expectedProtectedFields, `expected ${expectedProtectedFields} protected fields, got ${fieldProofs.length}`);
+requireGate(handoffs.every((handoff) => handoff.payload.protection_provider === "tcrypt" && handoff.payload.roundtrip_verified), "a TCrypt handoff failed round-trip verification");
 requireGate(fieldProofs.every((field) => field.roundtrip_verified), "a TCrypt field failed round-trip verification");
-requireGate(fieldProofs.every((field) => field.mask_chain.status === "Finalized" && field.unmask_chain.status === "Finalized"), "a TCrypt contract result was not finalized");
-requireGate(fieldProofs.every((field) => field.mask_chain.result_sha256?.length === 64 && field.unmask_chain.result_sha256?.length === 64), "a TCrypt contract result lacks its commitment");
-requireGate(handoffs.every((handoff) => {
-  const protectedPayload = JSON.parse(handoff.protected_json);
-  return handoff.field_protections.every((field) => String(protectedPayload[field.field]) === field.tokenized_value);
-}), "a protected handoff does not contain its returned TCrypt token");
+requireGate(fieldProofs.every((field) => field.mask_result_sha256?.length === 64 && field.unmask_result_sha256?.length === 64), "a TCrypt transaction result lacks its commitment");
+requireGate(handoffs.every((handoff) => handoff.evidence.external_receipt_id && handoff.evidence.verification_status === "platform_finalized"), "an agent handoff lacks its persisted auditor receipt");
+requireGate(handoffs.every((handoff) => handoff.evidence.receipt_location !== null), "an auditor receipt lacks its storage location");
+
+const durableLedger = await json(`/api/applications/${proofApplicationId}/agent-communications`);
+requireGate(durableLedger.execution_mode === "weilliptic", "Weilliptic execution mode did not survive a repository reload");
+requireGate(durableLedger.communications.every((handoff, index) => (
+  handoff.evidence.external_receipt_id === handoffs[index].evidence.external_receipt_id
+  && handoff.payload.protected_payload_commitment_sha256 === handoffs[index].payload.protected_payload_commitment_sha256
+  && handoff.payload.protection_evidence.length === handoffs[index].payload.protection_evidence.length
+)), "persisted proof differs from the live Weilliptic response");
 
 const pending = await json(`/api/applications/${applicationId}/weilliptic/cerebrum/start`, { method: "POST" });
 requireGate(pending.status === "Pending", `Cerebrum returned ${pending.status} instead of Pending`);
@@ -85,6 +102,7 @@ requireGate(statusAfter.runtime.cerebrum.live_verified === true, "Cerebrum statu
 console.log(JSON.stringify({
   result: "PASS",
   application: applicationId,
+  proof_application: proofApplicationId,
   receipt: {
     receipt_id: receipt.receipt_id,
     chain_receipt_id: proof.chain_receipt_id,
@@ -96,6 +114,8 @@ console.log(JSON.stringify({
     handoffs: handoffs.length,
     protected_fields: fieldProofs.length,
     finalized_mask_unmask_calls: fieldProofs.length * 2,
+    auditor_receipts: handoffs.length,
+    durable_reload_verified: true,
   },
   cerebrum: {
     flow_id: pending.flow_id,

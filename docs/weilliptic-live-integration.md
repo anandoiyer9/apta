@@ -20,6 +20,28 @@ There is no local receipt signer, TCrypt substitute, fabricated chain response, 
 fallback. `GET /api/weilliptic/status` reports a capability as live-verified only after a
 real call succeeds in the current API process.
 
+## Current platform readiness — 2026-08-21
+
+The branch is locally complete and fail-closed, but the restarted Weilliptic platform is
+not currently ready for a truthful live Apta demonstration:
+
+- the active us-west pod observed through Sentinel is
+  `POD_6319ebed61784e72a03e7db6ec9e6ffc`;
+- the official SDK resolves the current auditor, but the designated Vistara account is not
+  enrolled in any organization on the restarted network (`wallet link-org` returned no
+  memberships), so a receipt smoke test returned HTTP 417 `User not part of this
+  organization`;
+- the current pod inventory contains no TCrypt applet and `tcrypt` does not resolve through
+  WNS;
+- deploying either Apta applet with the official CLI fails before transaction submission
+  while retrieving the pod's certified data.
+
+Apta therefore does not publish current contract IDs or claim a live receipt, TCrypt
+protection, or Cerebrum transition for this platform generation. The Weilliptic team must
+re-enroll the designated account in Vistara, restore/provide TCrypt, and confirm certified
+deployment access. The exact handoff and verification procedure is in
+[`weilliptic-deployment-readiness-2026-08-21.md`](weilliptic-deployment-readiness-2026-08-21.md).
+
 Historical public contracts on the retired us-west pod
 `POD_83d8d0a1ecd94978afd1c7725580bcbe` (verified 2026-08-14; do not reuse after restart):
 
@@ -47,6 +69,8 @@ active organization/subgroup; deployment tooling selects the same exported accou
 signer. Key material is used only from a permission-restricted runtime file and is never
 copied into the repository or printed by Apta.
 
+## Historical platform proof — do not reuse after a restart
+
 The platform FlowRegistry build tested before reprovisioning used the documented
 `namespace:flow_id` composite key, but its collection runtime rejected `:` as reserved.
 This was reproduced directly against both regional deployments on 2026-08-12.
@@ -62,7 +86,7 @@ human-decision attachment through `FlowRegistryClient`, then executes the result
 commitment-only context through the mortgage StepAgent. Both sides remain real WeilChain
 contract calls; no context or proof is replaced with local state.
 
-The current platform generation exposes TCrypt by direct public contract address even
+The platform generation active at that time exposed TCrypt by direct public contract address even
 though `tcrypt` does not resolve through WNS. Apta therefore pins that observed address
 for this generation and still fails closed if the contract call cannot be completed. It
 never substitutes local encryption or a fabricated proof.
@@ -168,6 +192,8 @@ commitment. It contains no borrower, property, credit, income, asset, or documen
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/weilliptic/status` | Return the SDK pin, public contract IDs, wallet address, and process-local live-verification state |
+| `GET` | `/api/applications/{id}/agent-communications` | Reload the PostgreSQL-backed handoff and proof projection |
+| `POST` | `/api/applications/{id}/agent-communications` | Protect every persisted handoff with TCrypt, issue one auditor receipt per handoff, and atomically persist the returned evidence projection |
 | `POST` | `/api/applications/{id}/run` | Run the same bounded Apta workflow and issue its provider-independent receipt through WeilChain |
 | `POST` | `/api/applications/{id}/weilliptic/handoffs` | TCrypt-protect and round-trip-verify four current application handoffs |
 | `POST` | `/api/applications/{id}/weilliptic/cerebrum/start` | Execute the mortgage StepAgent and persist the pending human gate |
