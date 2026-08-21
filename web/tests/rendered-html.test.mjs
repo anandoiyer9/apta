@@ -80,6 +80,9 @@ test("renders the operational workbench and live Weilliptic evidence controls wi
   assert.match(operations, /Specific reasons delivered to the applicant/);
   assert.match(operations, /MATCHED-FILE ANALYSIS/);
   assert.match(operations, /CONVENTIONAL EVIDENCE CUSTODY/);
+  assert.match(operations, /INSTITUTIONAL RECORD \+ EXTERNAL PROOF PLANE/);
+  assert.match(operations, /<AgentCommunicationLedgerView/);
+  assert.match(operations, /claims independent evidence only after live TCrypt and Auditor calls return successfully/);
   assert.match(ledger, /agent-communications/);
   assert.match(ledger, /Agent communication ledger/);
   assert.match(ledger, /Readable task payload/);

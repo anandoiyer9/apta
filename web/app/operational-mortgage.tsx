@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AgentCommunicationLedgerView } from "./agent-communication-ledger";
 
 export type OperationalView = "queues" | "case" | "workflow" | "approval" | "compliance";
+type ApiStatus = "checking" | "connected" | "offline";
+type DeploymentMode = "baseline" | "weilliptic";
 
 type JsonRecord = Record<string, unknown>;
 type Actor = {
@@ -262,16 +265,20 @@ export function OperationalMortgageConsole({
   onSelectApplication,
   onNavigate,
   onToast,
+  apiStatus,
+  deploymentMode,
 }: {
   mode: OperationalView;
   selectedApplicationId: string;
   onSelectApplication: (id: string) => void;
   onNavigate: (view: "workspace" | "workflow" | "approvals" | "compliance") => void;
   onToast: (message: string) => void;
+  apiStatus: ApiStatus;
+  deploymentMode: DeploymentMode;
 }) {
   if (mode === "queues") return <OperationalQueues onSelectApplication={onSelectApplication} onNavigate={onNavigate} onToast={onToast} />;
   if (mode === "compliance") return <ComplianceWorkspace applicationId={selectedApplicationId} onSelectApplication={onSelectApplication} onToast={onToast} />;
-  return <CaseWorkspace key={mode} mode={mode} applicationId={selectedApplicationId} onNavigate={onNavigate} onToast={onToast} />;
+  return <CaseWorkspace key={mode} mode={mode} applicationId={selectedApplicationId} onNavigate={onNavigate} onToast={onToast} apiStatus={apiStatus} deploymentMode={deploymentMode} />;
 }
 
 function OperationalQueues({ onSelectApplication, onNavigate, onToast }: {
@@ -347,11 +354,13 @@ function OperationalQueues({ onSelectApplication, onNavigate, onToast }: {
   );
 }
 
-function CaseWorkspace({ mode, applicationId, onNavigate, onToast }: {
+function CaseWorkspace({ mode, applicationId, onNavigate, onToast, apiStatus, deploymentMode }: {
   mode: "case" | "workflow" | "approval";
   applicationId: string;
   onNavigate: (view: "workspace" | "workflow" | "approvals" | "compliance") => void;
   onToast: (message: string) => void;
+  apiStatus: ApiStatus;
+  deploymentMode: DeploymentMode;
 }) {
   const [principal, setPrincipal] = useState<PrincipalId>(mode === "approval" ? "robert_ellis" : "maya_chen");
   const [data, setData] = useState<CaseReview | null>(null);
@@ -412,7 +421,7 @@ function CaseWorkspace({ mode, applicationId, onNavigate, onToast }: {
       <div className="op-case-nav"><button className={mode === "case" ? "active" : ""} onClick={() => onNavigate("workspace")}>Decision file</button><button className={mode === "workflow" ? "active" : ""} onClick={() => onNavigate("workflow")}>Agent workflow</button><button className={mode === "approval" ? "active" : ""} onClick={() => onNavigate("approvals")}>Human sign-off</button><button onClick={() => onNavigate("compliance")}>Compliance review</button></div>
     </div>
     {mode === "case" && <DecisionFile data={data} onDocument={setDocument} />}
-    {mode === "workflow" && <WorkflowFile data={data} working={working} onProcess={() => void process()} />}
+    {mode === "workflow" && <WorkflowFile data={data} working={working} onProcess={() => void process()} apiStatus={apiStatus} deploymentMode={deploymentMode} onProofComplete={async () => { onToast("Weilliptic returned protected handoff evidence and auditor receipt identifiers"); await load(); }} />}
     {mode === "approval" && <ApprovalFile data={data} rationale={rationale} setRationale={setRationale} declineReasons={declineReasons} setDeclineReasons={setDeclineReasons} working={working} determine={determine} />}
     {document && <DocumentModal document={document} close={() => setDocument(null)} />}
   </div>;
@@ -453,8 +462,17 @@ function DecisionFile({ data, onDocument }: { data: CaseReview; onDocument: (doc
   </>;
 }
 
-function WorkflowFile({ data, working, onProcess }: { data: CaseReview; working: boolean; onProcess: () => void }) {
+function WorkflowFile({ data, working, onProcess, apiStatus, deploymentMode, onProofComplete }: {
+  data: CaseReview;
+  working: boolean;
+  onProcess: () => void;
+  apiStatus: ApiStatus;
+  deploymentMode: DeploymentMode;
+  onProofComplete: () => void | Promise<void>;
+}) {
   const hasExecution = data.agent_handoffs.length > 0;
+  const applicationId = textValue(data.application, "application_id");
+  const loanNumber = textValue(data.application, "loan_number");
   return <>
     <section className="panel op-workflow-summary"><div><span>BOUNDED AGENT CONSTELLATION</span><h3>{hasExecution ? `${data.agent_steps.filter((step) => step.status === "completed").length} completed steps · ${data.agent_handoffs.length} persisted handoffs` : "This application has not entered agent processing"}</h3><p>Agents verify bounded facts and recommend. Deterministic Rust services calculate material ratios and preserve human decision authority.</p></div>{!hasExecution && data.actor.can_start_workflow && <button className="op-primary" disabled={working} onClick={onProcess}>{working ? "Running live workflow…" : "Start agent review"}</button>}</section>
     <div className="op-step-track">{data.agent_steps.map((step, index) => <div key={step.step_code} className={`op-step ${step.status}`}><span>{String(step.sequence).padStart(2,"0")}</span><strong>{step.agent_name ?? step.step_code.replaceAll("_", " ")}</strong><small>{step.implementation_kind ?? "human authority"}</small><StatusPill value={step.status} />{index < data.agent_steps.length - 1 && <i>→</i>}</div>)}</div>
@@ -463,7 +481,8 @@ function WorkflowFile({ data, working, onProcess }: { data: CaseReview; working:
       <div className="op-handoff-body"><div><small>PURPOSE</small><p>{handoff.purpose}</p><dl><div><dt>Sent</dt><dd>{shortDate(handoff.sent_at)}</dd></div><div><dt>Payload mode</dt><dd>{handoff.payload_mode.replaceAll("_", " ")}</dd></div><div><dt>Restricted fields</dt><dd>{handoff.contains_restricted_fields ? "Present" : "None detected"}</dd></div></dl></div><pre>{JSON.stringify(handoff.safe_payload, null, 2)}</pre></div>
       <div className="op-custody-line"><span>Institution log</span><code>{handoff.record_id ?? "no execution record"}</code><span>Payload commitment</span><code>{handoff.payload_commitment}</code></div>
     </article>)}</div> : <div className="panel op-empty"><strong>No synthesized replay</strong><small>Start the workflow to execute the real Rust orchestration and persist each agent step and communication.</small></div>}
-    <section className="panel op-control-gap"><div><span>CONVENTIONAL EVIDENCE CUSTODY</span><h3>{textValue(data.evidence_custody, "record_count", "0")} execution records under institution control</h3><p>{textValue(data.evidence_custody, "warning")}</p></div><div><strong>Reproducible</strong><span>Yes</span><strong>Independently verifiable</strong><span>{String(data.evidence_custody.independently_verifiable ?? false)}</span><strong>Custody model</strong><span>{textValue(data.evidence_custody, "model")}</span></div></section>
+    <section className="panel op-control-gap"><div><span>{deploymentMode === "weilliptic" ? "INSTITUTIONAL RECORD + EXTERNAL PROOF PLANE" : "CONVENTIONAL EVIDENCE CUSTODY"}</span><h3>{textValue(data.evidence_custody, "record_count", "0")} execution records under institution control</h3><p>{deploymentMode === "weilliptic" ? "These operational records remain the system of record. The proof plane below claims independent evidence only after live TCrypt and Auditor calls return successfully." : textValue(data.evidence_custody, "warning")}</p></div><div><strong>Reproducible</strong><span>Yes</span><strong>External proof</strong><span>{deploymentMode === "weilliptic" ? "Pending live execution" : "Not available"}</span><strong>Custody model</strong><span>{textValue(data.evidence_custody, "model")}</span></div></section>
+    {hasExecution && <AgentCommunicationLedgerView applicationId={applicationId} loanNumber={loanNumber} apiStatus={apiStatus} deploymentMode={deploymentMode} onProofComplete={onProofComplete} />}
   </>;
 }
 

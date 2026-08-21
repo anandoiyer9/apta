@@ -114,7 +114,7 @@ export function AgentCommunicationLedgerView({
   const [proofError, setProofError] = useState("");
   const [proving, setProving] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? "http://127.0.0.1:8080";
+  const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? (deploymentMode === "weilliptic" ? "http://127.0.0.1:8311" : "http://127.0.0.1:8310");
 
   useEffect(() => {
     const controller = new AbortController();
