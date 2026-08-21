@@ -1023,31 +1023,6 @@ fn configured_contract_id(
         .transpose()
 }
 
-async fn submit_audit(
-    client: &WeilClient,
-    audit_contract: Option<&ContractId>,
-    log: String,
-) -> Result<TransactionResult, LiveError> {
-    if let Some(contract_id) = audit_contract {
-        let method_args = serde_json::to_string(&json!({ "log": log }))?;
-        return client
-            .execute(
-                contract_id.clone(),
-                "audit".into(),
-                method_args,
-                Some(false),
-                Some(false),
-            )
-            .await
-            .map_err(|error| LiveError::WeilChain(error.to_string()));
-    }
-
-    client
-        .audit_with_result(log)
-        .await
-        .map_err(|error| LiveError::WeilChain(error.to_string()))
-}
-
 #[derive(Debug, Deserialize)]
 struct AuditorReceiptResponse {
     location: u32,
@@ -1119,7 +1094,7 @@ fn sha256_hex(value: &[u8]) -> String {
 }
 
 const WEILLIPTIC_RECEIPT_PROVIDER: &str = "weilliptic-weilchain";
-const WEILLIPTIC_RECEIPT_ALGORITHM: &str = "wallet_signed_weilchain_transaction";
+const WEILLIPTIC_RECEIPT_ALGORITHM: &str = "weilchain_finalized_receipt_commitment_v1";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct ReceiptProviderStatus {
@@ -1265,69 +1240,35 @@ impl ReceiptProvider for WeillipticReceiptProvider {
             .ok_or(ReceiptProviderError::Unavailable)?;
         let canonical_request = canonical_json_bytes(request)
             .map_err(|error| ReceiptProviderError::InvalidRequest(error.to_string()))?;
-        let audit_payload = String::from_utf8(canonical_request)
+        let receipt_content = String::from_utf8(canonical_request)
             .map_err(|error| ReceiptProviderError::InvalidRequest(error.to_string()))?;
-        let result = submit_audit(client, self.audit_contract.as_ref(), audit_payload)
-            .await
-            .map_err(|error| {
-                tracing::error!(error = %error, "Weilliptic receipt issuance failed");
-                ReceiptProviderError::ExternalProvider(error.to_string())
-            })?;
-        let transaction_result_sha256 = sha256_hex(result.txn_result.as_bytes());
-        let chain_material = format!(
-            "{}:{}:{}:{}:{}",
-            result.block_height,
-            result.batch_id,
-            result.tx_idx,
-            result.creation_time,
-            transaction_result_sha256
-        );
-        let chain_commitment = sha256_hex(chain_material.as_bytes());
-        let wallet_commitment = sha256_hex(wallet_address.as_bytes());
-        let request_suffix = request_commitment
+        let content_hash = request_commitment
             .as_str()
-            .trim_start_matches("sha256:")
-            .chars()
-            .take(24)
-            .collect::<String>();
-        let transaction_status = format!("{:?}", result.status);
-        let receipt = ExecutionReceipt {
-            receipt_id: format!("weilchain-receipt:{request_suffix}"),
-            receipt_version: request.receipt_version.clone(),
-            provider: WEILLIPTIC_RECEIPT_PROVIDER.into(),
-            subject: request.subject.clone(),
-            request_commitment: request_commitment.clone(),
-            actor_commitment: request
-                .principal
-                .canonical_commitment()
-                .map_err(|error| ReceiptProviderError::InvalidRequest(error.to_string()))?,
-            authority_commitment: request
-                .authority
-                .canonical_commitment()
-                .map_err(|error| ReceiptProviderError::InvalidRequest(error.to_string()))?,
-            evidence_commitment: request.evidence_commitment.clone(),
-            input_commitments: request.input_commitments.clone(),
-            output_commitments: request.output_commitments.clone(),
-            occurred_at: request.occurred_at,
-            previous_receipt: request.previous_receipt.clone(),
-            signature: ReceiptSignature {
-                algorithm: WEILLIPTIC_RECEIPT_ALGORITHM.into(),
-                key_id: format!("wallet_commitment:{}", &wallet_commitment[..24]),
-                value: chain_commitment.clone(),
-            },
-            provider_proof: Some(ReceiptProviderProof {
-                network: "weilliptic-mainnet".into(),
-                wallet_address: wallet_address.clone(),
-                chain_receipt_id: format!("weilchain:{}", &chain_commitment[..24]),
-                block_height: result.block_height,
-                batch_id: result.batch_id,
-                transaction_index: result.tx_idx,
-                transaction_status,
-                creation_time: result.creation_time,
-                transaction_result_sha256,
-                explorer_url: "https://marauder.weilliptic.ai".into(),
-            }),
-        };
+            .strip_prefix("sha256:")
+            .ok_or_else(|| {
+                ReceiptProviderError::InvalidRequest(
+                    "canonical request commitment is not SHA-256".into(),
+                )
+            })?
+            .to_owned();
+        let (result, persisted) = persist_audit_receipt(
+            client,
+            self.audit_contract.as_ref(),
+            content_hash,
+            receipt_content,
+        )
+        .await
+        .map_err(|error| {
+            tracing::error!(error = %error, "Weilliptic receipt issuance failed");
+            ReceiptProviderError::ExternalProvider(error.to_string())
+        })?;
+        let receipt = platform_execution_receipt(
+            request,
+            request_commitment.clone(),
+            wallet_address,
+            result,
+            persisted,
+        )?;
         receipt
             .validate_safe_shape()
             .map_err(|error| ReceiptProviderError::InvalidReceipt(error.to_string()))?;
@@ -1361,10 +1302,12 @@ impl ReceiptProvider for WeillipticReceiptProvider {
         match &receipt.provider_proof {
             Some(proof)
                 if proof.transaction_status.eq_ignore_ascii_case("finalized")
+                    && receipt.receipt_id == proof.chain_receipt_id
                     && receipt.signature.value
                         == sha256_hex(
                             format!(
-                                "{}:{}:{}:{}:{}",
+                                "{}:{}:{}:{}:{}:{}",
+                                proof.chain_receipt_id,
                                 proof.block_height,
                                 proof.batch_id,
                                 proof.transaction_index,
@@ -1410,9 +1353,176 @@ impl ReceiptProvider for WeillipticReceiptProvider {
     }
 }
 
+fn platform_execution_receipt(
+    request: &ReceiptRequest,
+    request_commitment: Sha256Commitment,
+    wallet_address: &str,
+    result: TransactionResult,
+    persisted: AuditorReceiptResponse,
+) -> Result<ExecutionReceipt, ReceiptProviderError> {
+    let transaction_result_sha256 = sha256_hex(result.txn_result.as_bytes());
+    let chain_material = format!(
+        "{}:{}:{}:{}:{}:{}",
+        persisted.receipt_id,
+        result.block_height,
+        result.batch_id,
+        result.tx_idx,
+        result.creation_time,
+        transaction_result_sha256
+    );
+    let chain_commitment = sha256_hex(chain_material.as_bytes());
+    let wallet_commitment = sha256_hex(wallet_address.as_bytes());
+    let transaction_status = format!("{:?}", result.status);
+    Ok(ExecutionReceipt {
+        receipt_id: persisted.receipt_id.clone(),
+        receipt_version: request.receipt_version.clone(),
+        provider: WEILLIPTIC_RECEIPT_PROVIDER.into(),
+        subject: request.subject.clone(),
+        request_commitment: request_commitment.clone(),
+        actor_commitment: request
+            .principal
+            .canonical_commitment()
+            .map_err(|error| ReceiptProviderError::InvalidRequest(error.to_string()))?,
+        authority_commitment: request
+            .authority
+            .canonical_commitment()
+            .map_err(|error| ReceiptProviderError::InvalidRequest(error.to_string()))?,
+        evidence_commitment: request.evidence_commitment.clone(),
+        input_commitments: request.input_commitments.clone(),
+        output_commitments: request.output_commitments.clone(),
+        occurred_at: request.occurred_at,
+        previous_receipt: request.previous_receipt.clone(),
+        signature: ReceiptSignature {
+            algorithm: WEILLIPTIC_RECEIPT_ALGORITHM.into(),
+            key_id: format!("wallet_commitment:{}", &wallet_commitment[..24]),
+            value: chain_commitment,
+        },
+        provider_proof: Some(ReceiptProviderProof {
+            network: "weilliptic-mainnet".into(),
+            wallet_address: wallet_address.to_owned(),
+            chain_receipt_id: persisted.receipt_id,
+            block_height: result.block_height,
+            batch_id: result.batch_id,
+            transaction_index: result.tx_idx,
+            transaction_status,
+            creation_time: result.creation_time,
+            transaction_result_sha256,
+            explorer_url: "https://marauder.weilliptic.ai".into(),
+        }),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use apta_domain::{
+        AuthoritySnapshot, CommitmentRef, DataClassification, EvidenceRef, PrincipalRef,
+        PrincipalType, ReceiptSubject, canonical_evidence_commitment,
+    };
+    use chrono::TimeZone;
+    use weil_wallet::transaction::TransactionStatus;
+
+    fn provider_test_request() -> ReceiptRequest {
+        let occurred_at = Utc
+            .with_ymd_and_hms(2026, 8, 20, 18, 0, 0)
+            .single()
+            .expect("fixed time");
+        let principal =
+            PrincipalRef::new(PrincipalType::Service, "service:apta-api").expect("safe principal");
+        let subject = ReceiptSubject {
+            action: "mortgage.workflow.completed.v1".into(),
+            resource_type: "mortgage_application".into(),
+            resource_id: "app_demo_001".into(),
+        };
+        let evidence_refs = vec![EvidenceRef {
+            id: "evidence:workflow:001".into(),
+            sha256: sha256_hex(b"evidence"),
+            source_kind: "workflow_snapshot".into(),
+            version: 1,
+        }];
+        ReceiptRequest {
+            request_id: "request:workflow:001".into(),
+            receipt_version: "1".into(),
+            idempotency_key: "idempotency:workflow:001".into(),
+            correlation_id: "correlation:workflow:001".into(),
+            subject: subject.clone(),
+            principal: principal.clone(),
+            authority: AuthoritySnapshot {
+                authority_snapshot_id: "authority:workflow:v1".into(),
+                principal,
+                action: subject.action.clone(),
+                resource_type: subject.resource_type.clone(),
+                resource_id: subject.resource_id.clone(),
+                permissions: vec!["workflow.execute".into()],
+                delegated_by: None,
+                assurance_level: "service_identity".into(),
+                authority_version: "apta-service-v1".into(),
+                resolved_at: occurred_at,
+                expires_at: None,
+            },
+            data_classification: DataClassification::Restricted,
+            evidence_commitment: canonical_evidence_commitment(&evidence_refs)
+                .expect("evidence commitment"),
+            evidence_refs,
+            input_commitments: vec![CommitmentRef::new(
+                "workflow_input",
+                Sha256Commitment::from_bytes(b"input"),
+            )],
+            output_commitments: vec![CommitmentRef::new(
+                "workflow_output",
+                Sha256Commitment::from_bytes(b"output"),
+            )],
+            occurred_at,
+            previous_receipt: None,
+        }
+    }
+
+    #[test]
+    fn provider_uses_the_auditor_receipt_id_without_local_substitution() {
+        let request = provider_test_request();
+        let request_commitment = request.canonical_commitment().expect("request commitment");
+        let platform_receipt_id = "receipt:auditor:apta-workflow-001";
+        let receipt = platform_execution_receipt(
+            &request,
+            request_commitment,
+            &"a".repeat(72),
+            TransactionResult {
+                status: TransactionStatus::Finalized,
+                block_height: 42,
+                batch_id: "ab".repeat(32),
+                batch_author: "pod".into(),
+                tx_idx: 3,
+                txn_result: json!({
+                    "Ok": serde_json::to_string(&json!({
+                        "location": 8,
+                        "receipt_id": platform_receipt_id,
+                    })).expect("encoded result"),
+                })
+                .to_string(),
+                creation_time: "2026-08-20T18:00:00Z".into(),
+            },
+            AuditorReceiptResponse {
+                location: 8,
+                receipt_id: platform_receipt_id.into(),
+            },
+        )
+        .expect("platform receipt");
+
+        assert_eq!(receipt.receipt_id, platform_receipt_id);
+        assert_eq!(
+            receipt
+                .provider_proof
+                .as_ref()
+                .expect("provider proof")
+                .chain_receipt_id,
+            platform_receipt_id
+        );
+        assert_eq!(
+            receipt.signature.algorithm,
+            "weilchain_finalized_receipt_commitment_v1"
+        );
+        receipt.validate_safe_shape().expect("safe receipt shape");
+    }
 
     #[test]
     fn decodes_widl_wrapped_transition() {

@@ -7,6 +7,12 @@ or authenticated human lending authority implemented on `main`.
 | Capability | Apta implementation | Success condition |
 | --- | --- | --- |
 | Execution receipts | Official WADK wallet client executing the auditor applet's `validate_and_persist_receipt` method | The auditor validates the safe content hash and returns its platform-issued receipt ID and storage location |
+
+Apta uses that auditor-returned identifier verbatim as both the domain receipt ID and the
+provider proof's chain receipt ID. It does not construct a local display identifier from the
+request hash or transaction metadata. The separate transaction commitment binds the receipt ID,
+block, batch, transaction index, creation time, and returned result without pretending to be the
+wallet's raw cryptographic signature.
 | Agent handoff protection | Deployed TCrypt `mask(text)` and `unmask(hash, location)` | Every selected field is tokenized, the protected JSON contains the returned token, and an authorized-edge unmask round trip matches |
 | Durable human gate | Apta mortgage StepAgent plus Cerebrum FlowRegistry | The applet pauses at `HumanUnderwritingAuthority`, the commitment-only context is persisted, and a later human attachment resumes to `Done` |
 

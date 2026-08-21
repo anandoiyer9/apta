@@ -37,6 +37,8 @@ requireGate(receiptRecord.provider === "weilliptic-weilchain", `unexpected provi
 requireGate(proof?.transaction_status === "Finalized", "receipt transaction was not finalized");
 requireGate(proof?.block_height > 0, "receipt has no finalized block height");
 requireGate(Boolean(proof?.chain_receipt_id), "receipt has no chain receipt identifier");
+requireGate(receipt.receipt_id === proof.chain_receipt_id, "displayed receipt ID is not the auditor-returned receipt ID");
+requireGate(!receipt.receipt_id.startsWith("weilchain-receipt:"), "receipt ID was locally synthesized");
 
 const handoffResponse = await json(`/api/applications/${applicationId}/weilliptic/handoffs`, { method: "POST" });
 const handoffs = handoffResponse.protected_handoffs;
