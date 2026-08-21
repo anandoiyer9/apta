@@ -42,7 +42,10 @@ for the current generation.
 All current deployment, SDK, receipt, TCrypt, and platform operations use the designated
 Vistara wallet at
 `/Users/anandr/Downloads/Vistara-Wallets/Manu-EngineeringDirector-Vistara.wc`. The wallet
-is loaded only at runtime and is never copied into the repository or printed by Apta.
+is a platform single-account export. Apta's bounded loader retains its minted address and
+active organization/subgroup; deployment tooling selects the same exported account as the
+signer. Key material is used only from a permission-restricted runtime file and is never
+copied into the repository or printed by Apta.
 
 The platform FlowRegistry build tested before reprovisioning used the documented
 `namespace:flow_id` composite key, but its collection runtime rejected `:` as reserved.
@@ -129,9 +132,11 @@ The current WADK does not expose the transaction result returned by every operat
 `vendor/weilliptic-wallet-patched` is a bounded copy of its Rust wallet crate. The exact
 changes are recorded in `APTA_PATCHES.md`: improve HTTP errors, expose the auditor's
 persisted receipt response with the official wallet's organization identity, and return
-the already-received FlowRegistry transaction results. Wallet parsing, organization
-handling, signing, WIDL encoding, contract invocation, and network transport remain
-Weilliptic code.
+the already-received FlowRegistry transaction results. The bounded copy also retains the
+single-account export loader present in earlier official WADK revisions because the
+designated platform export is not a multi-account wallet container. Address semantics,
+organization fields, signing, WIDL encoding, contract invocation, and network transport
+remain Weilliptic code.
 
 ## Data boundary
 

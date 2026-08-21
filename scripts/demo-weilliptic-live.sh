@@ -4,7 +4,7 @@ set -euo pipefail
 apta_repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 export WEILLIPTIC_ACCOUNT_FILE="${WEILLIPTIC_ACCOUNT_FILE:-/Users/anandr/Downloads/Vistara-Wallets/Manu-EngineeringDirector-Vistara.wc}"
-export WEILLIPTIC_WALLET_FORMAT="${WEILLIPTIC_WALLET_FORMAT:-wallet}"
+export WEILLIPTIC_WALLET_FORMAT="${WEILLIPTIC_WALLET_FORMAT:-account_export}"
 export WEILLIPTIC_CEREBRUM_NAMESPACE="${WEILLIPTIC_CEREBRUM_NAMESPACE:-apta-mortgage}"
 : "${WEILLIPTIC_STEP_AGENT_CONTRACT_ID:?Set the freshly deployed Apta mortgage StepAgent contract ID}"
 : "${WEILLIPTIC_FLOW_REGISTRY_CONTRACT_ID:?Set the freshly deployed Apta FlowRegistry contract ID}"

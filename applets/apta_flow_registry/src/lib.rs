@@ -56,7 +56,8 @@ impl AptaMortgageFlowRegistry for AptaFlowRegistryState {
             return Err("execution context cannot be empty".into());
         }
         self.registry
-            .insert(composite_key(&namespace, &flow_id)?, ctx);
+            .insert(composite_key(&namespace, &flow_id)?, ctx)
+            .map_err(|error| error.to_string())?;
         Ok(())
     }
 

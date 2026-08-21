@@ -45,6 +45,25 @@ struct OrgMembershipV2 {
     subgroup: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct AccountExportFile {
+    #[allow(dead_code)]
+    version: u32,
+    #[serde(rename = "type")]
+    file_type: String,
+    account: AccountExportEntry,
+}
+
+#[derive(Debug, Deserialize)]
+struct AccountExportEntry {
+    secret_key: String,
+    account_address: String,
+    #[serde(default)]
+    orgs: Vec<OrgMembershipV2>,
+    #[serde(default)]
+    active_org: Option<usize>,
+}
+
 // ── Wallet file format ────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize)]
@@ -187,6 +206,42 @@ pub struct Wallet {
 }
 
 impl Wallet {
+    /// Load a single-account `.wc` export while retaining its sentinel-minted
+    /// address and active organization membership.
+    pub fn from_account_export_file<P: AsRef<Path>>(path: P) -> anyhow::Result<Self> {
+        let mut fs = File::open(path)?;
+        let mut buf = String::new();
+        fs.read_to_string(&mut buf)?;
+
+        let export: AccountExportFile = serde_json::from_str(&buf)?;
+        if export.file_type != "account" {
+            anyhow::bail!("expected file type 'account', got '{}'", export.file_type);
+        }
+
+        let bytes = hex::decode(&export.account.secret_key)?;
+        let account =
+            Account::from_secret_bytes_and_address(&bytes, export.account.account_address)?;
+        let org = export
+            .account
+            .orgs
+            .get(export.account.active_org.unwrap_or(0))
+            .map(|membership| OrgInfo {
+                name: membership.org.clone(),
+                subgroup: if membership.subgroup.is_empty() {
+                    None
+                } else {
+                    Some(membership.subgroup.clone())
+                },
+                purpose: String::new(),
+            });
+
+        Ok(Self {
+            derived_accounts: Vec::new(),
+            added_accounts: vec![account],
+            current_account_index: SelectedAccount::External(0),
+            org,
+        })
+    }
     // ── Constructor ──────────────────────────────────────────────────────────
 
     /// Load a [`Wallet`] from a `wallet.wc` file.
@@ -449,5 +504,44 @@ fn parse_xprv_with_path_fallback(
         Ok(key)
     } else {
         Ok(parsed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_export_retains_minted_address_and_active_org() {
+        let path = std::env::temp_dir().join(format!(
+            "weil-wallet-account-export-{}.wc",
+            uuid::Uuid::new_v4()
+        ));
+        let address = "a".repeat(72);
+        let document = serde_json::json!({
+            "version": 2,
+            "type": "account",
+            "account": {
+                "secret_key": "01".repeat(32),
+                "account_address": address,
+                "orgs": [
+                    {"org": "First", "subgroup": ""},
+                    {"org": "Vistara", "subgroup": "engg"}
+                ],
+                "active_org": 1
+            }
+        });
+        std::fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+
+        let wallet = Wallet::from_account_export_file(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(wallet.get_address(), address);
+        assert_eq!(
+            wallet.current_account_index().to_string(),
+            "External Account 0"
+        );
+        assert_eq!(wallet.org().unwrap().name, "Vistara");
+        assert_eq!(wallet.org().unwrap().subgroup.as_deref(), Some("engg"));
     }
 }

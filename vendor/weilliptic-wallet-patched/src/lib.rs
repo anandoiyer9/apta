@@ -111,6 +111,15 @@ impl WeilClient {
         Self::new(wallet, concurrency)
     }
 
+    /// Construct a client from a current single-account `.wc` export.
+    pub fn from_account_export_file<P: AsRef<std::path::Path>>(
+        path: P,
+        concurrency: Option<usize>,
+    ) -> Result<Self, anyhow::Error> {
+        let wallet = Wallet::from_account_export_file(path)?;
+        Self::new(wallet, concurrency)
+    }
+
     // ── Multi-account management ─────────────────────────────────────────────
 
     /// Switch the active account used for signing.

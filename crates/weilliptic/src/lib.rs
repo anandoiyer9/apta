@@ -514,13 +514,13 @@ fn load_wallet(config: &LiveConfig) -> Result<Wallet, LiveError> {
             "WEILLIPTIC_ACCOUNT_FILE does not point to a readable file".into(),
         ));
     }
-    if config.wallet_format == WalletFormat::AccountExport {
-        return Err(LiveError::Configuration(
-            "current WADK requires a wallet.wc file; account-export mode is not supported".into(),
-        ));
-    }
-    Wallet::from_wallet_file(&config.wallet_path)
-        .map_err(|error| LiveError::Wallet(format!("wallet could not be loaded: {error}")))
+    let result = match config.wallet_format {
+        WalletFormat::AccountExport => Wallet::from_account_export_file(&config.wallet_path),
+        WalletFormat::Wallet => Wallet::from_wallet_file(&config.wallet_path),
+        WalletFormat::Auto => Wallet::from_account_export_file(&config.wallet_path)
+            .or_else(|_| Wallet::from_wallet_file(&config.wallet_path)),
+    };
+    result.map_err(|error| LiveError::Wallet(format!("wallet could not be loaded: {error}")))
 }
 
 struct TcryptClient {
@@ -755,21 +755,13 @@ impl CerebrumClient {
     }
 
     async fn get_context(&self, flow_id: &str) -> Result<ExecutionContext, LiveError> {
-        let args = json!({
-            "namespace": &self.namespace,
-            "flow_id": flow_id,
-        });
-        let result = self
-            .contract
-            .execute(
-                "get_context".into(),
-                args.to_string(),
-                Some(true),
-                Some(false),
-            )
+        let serialized = self
+            .flow_registry
+            .get_execution_context(self.namespace.clone(), flow_id.into())
             .await
-            .map_err(|error| LiveError::WeilChain(error.to_string()))?;
-        decode_contract_result(&result.txn_result)
+            .map_err(|error| LiveError::WeilChain(error.to_string()))?
+            .ok_or_else(|| LiveError::ContractResult("No execution context found".into()))?;
+        serde_json::from_str(&serialized).map_err(Into::into)
     }
 
     async fn execute_transition(
