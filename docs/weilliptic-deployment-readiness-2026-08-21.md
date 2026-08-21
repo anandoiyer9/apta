@@ -9,11 +9,15 @@ into this repository, print its contents, or paste private key material into a c
 | Applet | Marauder-facing interface | WASM SHA-256 |
 | --- | --- | --- |
 | Apta mortgage FlowRegistry | `AptaMortgageFlowRegistry` | `330ef738e387ebcc393fa4f453043ce52727db4021dd13edcd21b8b7d10b3262` |
-| Apta mortgage StepAgent | `AptaMortgageStepAgent` | `24c42994e843c4493484dc274fd2edc87fb6bc1d203d2a598c9b8a8d59c01466` |
+| Apta mortgage StepAgent | `AptaMortgageStepAgent` | `ae1970431c7e1b6e5e785ffbb7d6c5b9356327e668a1bfda87faf9b461f4480d` |
 
 Both applets compile for `wasm32-unknown-unknown` and both WIDL files pass the current
 official WIDL checker. Their names intentionally contain `apta_mortgage`; Apta is the
 mortgage product, not Anvia.
+
+The StepAgent artifact above resolves its durable context dependency by the deployed
+name `apta_mortgage_flow_registry_v2`. This prevents a stale generic service name from
+breaking the human-authority resume path after deployment.
 
 The runtime uses the official public WADK pinned at
 `d9783cc53fe41ecfd1685bb9dadd7f15684a5e94`. The small compatibility surface in

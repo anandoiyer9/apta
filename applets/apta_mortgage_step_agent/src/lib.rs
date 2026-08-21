@@ -13,7 +13,7 @@ use weil_rs::{
     runtime::Runtime,
 };
 
-const FLOW_REGISTRY_NAME: &str = "apta_flow_registry_v2";
+const FLOW_REGISTRY_NAME: &str = "apta_mortgage_flow_registry_v2";
 const MAX_CONTEXT_SIZE: usize = 64;
 
 #[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize, Hash, WeilType)]
