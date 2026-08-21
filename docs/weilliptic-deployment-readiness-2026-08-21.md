@@ -20,21 +20,39 @@ The runtime uses the official public WADK pinned at
 `vendor/weilliptic-wallet-patched` is documented in its `APTA_PATCHES.md` and retains the
 official signing, WIDL, organization, address, and transport semantics.
 
-## Current external blockers
+## Live deployment completed on the current generation
+
+The current us-west regular pod is
+`POD_76b6a70fd2f342c8bd7f22bba09ac498`. The designated Vistara account signed both
+deployments through the official CLI, and the platform inventory now reports both applets
+with audit logging enabled:
+
+| Applet name | Contract address | Finalized deployment evidence |
+| --- | --- | --- |
+| `apta_mortgage_flow_registry_v2` | `aaaaaayd2osz7cpmnjl4ekvai77udimjmgi2z2zojs67vpqj73dezsdrpm` | block `240881`; batch `84cebc2da1ed45871d0874f1784401e559b4193be1677b6dbd7fd4f94f971996` |
+| `apta_mortgage_step_agent_v2` | `aaaaaazl7i4l3ps22ijiekduwkkm3ps5xvtnwo4jpscono7a5cxytckywy` | block `241270`; batch `d9ee8e30d5e782f9b15257e3af254ffd5f68386cb97746fa2b1b6baa67525442` |
+
+A live FlowRegistry integration test then persisted, read back, and deleted an opaque
+human-authority context. The persist finalized at block `243972`, batch
+`365fc625f56de40bfcb6969ceea8e010f728b360cc875db37744e30090449a24`; deletion
+finalized at block `243991`, batch
+`a53abf7907c0170fc702f01840379ecaab748d14b75a3399ef003c7a5bd88082`.
+
+## Remaining external blockers
 
 1. The designated account export at
    `/Users/anandr/Downloads/Vistara-Wallets/Manu-EngineeringDirector-Vistara.wc` loads
-   correctly and identifies Vistara locally, but the restarted network reports no
-   organization membership for its public account fingerprint `d9290afd2aee`.
-2. A live auditor smoke test reached the current auditor but returned HTTP 417:
-   `User not part of this organization`. No receipt was accepted or displayed.
-3. The us-west pod observed through Sentinel is
-   `POD_6319ebed61784e72a03e7db6ec9e6ffc`. Its smart-contract inventory contains the
-   auditor and platform FlowRegistry but no TCrypt applet; WNS lookup for `tcrypt` also
-   fails.
-4. Official CLI deployment attempts, including an explicit `--organization Vistara`,
-   failed before transaction submission with `Failed to retrieve the WeilPod Certified
-   data`. No Apta applet was deployed in this platform generation.
+   correctly and contains the public organization metadata `vistara / engineering`, but
+   the restarted chain reports no organization membership for its public account
+   fingerprint `d9290afd2aee`.
+2. A live auditor smoke test reached the current `auditor::weil` applet but returned HTTP
+   417: `User not part of this organization`. No receipt was accepted or displayed.
+3. The current pod inventory contains 24 contracts: the 22 platform contracts plus the
+   two Apta applets. It contains no TCrypt applet, and the official documentation publishes
+   no TCrypt deployment artifact or provisioning procedure.
+4. Direct invocation of the retired TCrypt address from the prior platform generation,
+   `aaaaaa4vfhlzns5j45jheptzcedljf7ms77svqt7an3xovbks2rn3b5sii`, returns
+   `No ContractMetadata Found`; it cannot be reused.
 
 These are platform identity/service prerequisites, not conditions Apta can safely work
 around. Local encryption or locally generated receipt identifiers are prohibited.
@@ -45,8 +63,8 @@ around. Local encryption or locally generated receipt identifiers are prohibited
   with permission to call the auditor and deploy/execute Apta applets.
 - Restore TCrypt on the target regular pod, or provide its current public contract address
   and WIDL-compatible `mask(text)` / `unmask(hash, location)` methods.
-- Confirm that Sentinel returns certified data for the target pod to the current official
-  CLI.
+- Keep Sentinel certified data available for the current target pod; it is working in this
+  generation and was used for the finalized deployments above.
 - Confirm whether the single-account export can now be selected directly for CLI
   deployment. The runtime already supports that official export format; the CLI release
   tested here expected a multi-account wallet container.
@@ -70,24 +88,25 @@ Use the WIDL binary from the current official Weilliptic CLI release. The expect
 are in the artifact table above; rebuild and checkpoint any intentional change before
 deployment.
 
-## Official CLI sequence after enrollment is confirmed
+## Official CLI sequence used for this deployment
 
-Start the CLI with a private `ACCOUNT_PATH`, then issue the following at the
-`Weilliptic$$$>` prompt. Re-run `list_weilpods`; do not assume the snapshot pod ID remains
-current.
+The current CLI release required a temporary private multi-account wallet container to
+select the designated single-account export as its external signer. No private material
+was printed or placed in this repository. The following public deployment sequence was
+issued at the `Weilliptic$$$>` prompt. Re-run `list_weilpods` before a future deployment;
+pod IDs are generation-specific.
 
 ```text
 connect --host sentinel.weilliptic.ai
-wallet import --file /Users/anandr/Downloads/Vistara-Wallets/Manu-EngineeringDirector-Vistara.wc
-wallet select-account --external <DESIGNATED_VISTARA_ACCOUNT_INDEX>
+wallet load
+wallet select-account --external 0
 wallet link-org
-wallet select-org --org Vistara --subgroup <CURRENT_VISTARA_SUBGROUP>
 list_weilpods
 
 deploy --file-path applets/apta_flow_registry/target/wasm32-unknown-unknown/release/apta_flow_registry.wasm \
   --widl-file applets/apta_flow_registry/apta_flow_registry.widl \
   --name apta_mortgage_flow_registry_v2 \
-  --weilpod <CURRENT_REGULAR_POD_ID> \
+  --weilpod POD_76b6a70fd2f342c8bd7f22bba09ac498 \
   --author Apta \
   --organization Vistara \
   --description "Apta mortgage durable human-authority flow registry"
@@ -95,18 +114,16 @@ deploy --file-path applets/apta_flow_registry/target/wasm32-unknown-unknown/rele
 deploy --file-path applets/apta_mortgage_step_agent/target/wasm32-unknown-unknown/release/apta_mortgage_step_agent.wasm \
   --widl-file applets/apta_mortgage_step_agent/apta_mortgage_step_agent.widl \
   --name apta_mortgage_step_agent_v2 \
-  --weilpod <CURRENT_REGULAR_POD_ID> \
+  --weilpod POD_76b6a70fd2f342c8bd7f22bba09ac498 \
   --author Apta \
   --organization Vistara \
   --description "Apta mortgage Cerebrum StepAgent with human underwriting authority"
 ```
 
-Use this import sequence only after the Weilliptic team confirms that the installed CLI
-accepts the designated single-account export directly. The release tested on 2026-08-21
-did not; do not hand-convert or copy the key into a repository file. Use `help wallet
-select-org` if the syntax changes, and select the exact Vistara membership returned by
-`wallet link-org`. Do not deploy until the CLI shows the designated account and active
-Vistara membership without revealing key material.
+`wallet link-org` returned no membership, so the receipt gate remains closed even though
+the platform accepted both deployment transactions. For future receipt execution, select
+the exact Vistara membership returned after an administrator re-enrolls the wallet. Never
+hand-convert or copy the key into a repository file.
 
 Record each finalized response's full contract address, block height, batch ID, and
 transaction status. Marauder should display `AptaMortgageFlowRegistry` and
