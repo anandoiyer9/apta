@@ -264,6 +264,16 @@ impl LoanEngine {
         Ok(self.repository.agent_communication_ledger(id).await?)
     }
 
+    pub async fn persist_agent_communication_proof(
+        &self,
+        ledger: &AgentCommunicationLedger,
+    ) -> Result<(), OrchestratorError> {
+        Ok(self
+            .repository
+            .persist_agent_communication_proof(ledger)
+            .await?)
+    }
+
     pub async fn operational_queue(
         &self,
         principal_id: &str,

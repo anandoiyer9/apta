@@ -15,6 +15,10 @@ pub trait AgentCommunicationRepository: Send + Sync {
         &self,
         application_id: &str,
     ) -> Result<AgentCommunicationLedger, StorageError>;
+    async fn persist_agent_communication_proof(
+        &self,
+        ledger: &AgentCommunicationLedger,
+    ) -> Result<(), StorageError>;
 }
 
 #[async_trait]
@@ -23,6 +27,15 @@ impl AgentCommunicationRepository for MemoryCaseRepository {
         &self,
         application_id: &str,
     ) -> Result<AgentCommunicationLedger, StorageError> {
+        if let Some(proof) = self
+            .agent_communication_proofs
+            .read()
+            .await
+            .get(application_id)
+            .cloned()
+        {
+            return Ok(proof);
+        }
         let application = crate::CaseRepository::get(self, application_id).await?;
         let workflow_id = format!(
             "workflow_{}",
@@ -168,6 +181,18 @@ impl AgentCommunicationRepository for MemoryCaseRepository {
             communications,
         })
     }
+
+    async fn persist_agent_communication_proof(
+        &self,
+        ledger: &AgentCommunicationLedger,
+    ) -> Result<(), StorageError> {
+        validate_proven_ledger(ledger)?;
+        self.agent_communication_proofs
+            .write()
+            .await
+            .insert(ledger.application_id.clone(), ledger.clone());
+        Ok(())
+    }
 }
 
 fn memory_agent(code: &str, display_name: &str, responsibility: &str) -> CommunicationAgent {
@@ -208,7 +233,8 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
 
         let rows = sqlx::query(
             "SELECT h.handoff_id, h.sequence_number, h.purpose, h.transport, \
-                    h.payload_mode, h.payload_safe_view, h.payload_sha256, \
+                    CASE WHEN ph.protection_provider = 'tcrypt' THEN 'tokenized' ELSE h.payload_mode END AS projected_payload_mode, \
+                    coalesce(ph.protected_payload_safe_view, h.payload_safe_view) AS projected_payload_safe_view, h.payload_sha256, \
                     h.contains_restricted_fields, h.tcrypt_envelope_id, h.sent_at, \
                     h.acknowledged_at, \
                     sender.agent_code AS from_code, sender.display_name AS from_name, \
@@ -224,7 +250,15 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
                     evidence.record_type, evidence.custody_model, evidence.created_at AS evidence_created_at, \
                     evidence.payload_sha256 AS evidence_payload_sha256, \
                     evidence.previous_record_sha256, evidence.external_receipt_id, \
-                    evidence.signature_algorithm, evidence.block_height, evidence.batch_id \
+                    evidence.receipt_location, evidence.signature_algorithm, evidence.block_height, evidence.batch_id, \
+                    coalesce((SELECT jsonb_agg(jsonb_build_object( \
+                        'field', tx.field_name, 'reference_commitment', tx.reference_commitment_sha256, \
+                        'location', tx.location, 'roundtrip_verified', tx.roundtrip_verified, \
+                        'mask_block_height', tx.mask_block_height, 'mask_batch_id', tx.mask_batch_id, \
+                        'mask_result_sha256', tx.mask_result_sha256, \
+                        'unmask_block_height', tx.unmask_block_height, 'unmask_batch_id', tx.unmask_batch_id, \
+                        'unmask_result_sha256', tx.unmask_result_sha256) ORDER BY tx.field_name) \
+                        FROM apta_evidence.tcrypt_field_transactions tx WHERE tx.handoff_id = h.handoff_id), '[]'::jsonb) AS protection_evidence \
              FROM apta_agent.agent_handoffs h \
              JOIN apta_agent.agent_definitions sender ON sender.agent_code = h.from_agent_code \
              JOIN apta_agent.agent_definitions recipient ON recipient.agent_code = h.to_agent_code \
@@ -247,21 +281,233 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
             .map(row_to_communication)
             .collect::<Result<Vec<_>, _>>()?;
 
+        let execution_mode: String = workflow.try_get("execution_mode")?;
+        let weilliptic_proven = execution_mode == "weilliptic";
         Ok(AgentCommunicationLedger {
             application_id: application_id.into(),
             loan_number: workflow.try_get("loan_number")?,
             workflow_id,
-            execution_mode: workflow.try_get("execution_mode")?,
+            execution_mode,
             generated_at: Utc::now().to_rfc3339(),
             source: CommunicationSource {
-                projection: "postgresql_live_projection".into(),
+                projection: if weilliptic_proven {
+                    "postgresql_plus_live_weilliptic_projection".into()
+                } else {
+                    "postgresql_live_projection".into()
+                },
                 handoff_relation: "apta_agent.agent_handoffs".into(),
-                protection_relation: "apta_evidence.protected_handoffs".into(),
-                evidence_relation: "apta_evidence.execution_records".into(),
+                protection_relation: if weilliptic_proven {
+                    "apta_evidence.protected_handoffs + apta_evidence.tcrypt_field_transactions"
+                        .into()
+                } else {
+                    "apta_evidence.protected_handoffs".into()
+                },
+                evidence_relation: if weilliptic_proven {
+                    "apta_evidence.execution_records (Weilliptic auditor receipts)".into()
+                } else {
+                    "apta_evidence.execution_records".into()
+                },
             },
             communications,
         })
     }
+
+    async fn persist_agent_communication_proof(
+        &self,
+        ledger: &AgentCommunicationLedger,
+    ) -> Result<(), StorageError> {
+        validate_proven_ledger(ledger)?;
+        let mut transaction = self.pool.begin().await?;
+        let workflow_id: String = sqlx::query_scalar(
+            "SELECT workflow_id FROM apta_agent.workflow_instances WHERE workflow_id = $1 AND application_id = $2",
+        )
+        .bind(&ledger.workflow_id)
+        .bind(&ledger.application_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or_else(|| {
+            StorageError::AgentCommunicationIntegrity(format!(
+                "workflow {} does not belong to application {}",
+                ledger.workflow_id, ledger.application_id
+            ))
+        })?;
+
+        for communication in &ledger.communications {
+            let protected_payload_commitment = communication
+                .payload
+                .protected_payload_commitment_sha256
+                .as_deref()
+                .ok_or_else(|| {
+                    StorageError::AgentCommunicationIntegrity(format!(
+                        "handoff {} is missing its protected payload commitment",
+                        communication.handoff_id
+                    ))
+                })?;
+            let envelope_id = communication
+                .payload
+                .envelope_id
+                .as_deref()
+                .ok_or_else(|| {
+                    StorageError::AgentCommunicationIntegrity(format!(
+                        "handoff {} is missing its Apta TCrypt envelope record identifier",
+                        communication.handoff_id
+                    ))
+                })?;
+            let external_receipt_id = communication
+                .evidence
+                .external_receipt_id
+                .as_deref()
+                .ok_or_else(|| {
+                    StorageError::AgentCommunicationIntegrity(format!(
+                        "handoff {} is missing its auditor-issued receipt identifier",
+                        communication.handoff_id
+                    ))
+                })?;
+            let created_at = communication
+                .evidence
+                .created_at
+                .parse::<DateTime<Utc>>()
+                .map_err(|error| {
+                    StorageError::AgentCommunicationIntegrity(format!(
+                        "handoff {} has an invalid receipt timestamp: {error}",
+                        communication.handoff_id
+                    ))
+                })?;
+            let protected_fields = serde_json::to_value(&communication.payload.protected_fields)?;
+
+            sqlx::query(
+                "INSERT INTO apta_evidence.protected_handoffs \
+                    (envelope_id, handoff_id, protection_provider, protected_fields, plaintext_commitment_sha256, \
+                     protected_payload_commitment_sha256, recipient_ref, roundtrip_verified, platform_contract_id, \
+                     protected_payload_safe_view, created_at) \
+                 VALUES ($1,$2,'tcrypt',$3,$4,$5,$6,TRUE,$7,$8,$9) \
+                 ON CONFLICT (handoff_id) DO UPDATE SET \
+                    envelope_id = EXCLUDED.envelope_id, protection_provider = EXCLUDED.protection_provider, \
+                    protected_fields = EXCLUDED.protected_fields, plaintext_commitment_sha256 = EXCLUDED.plaintext_commitment_sha256, \
+                    protected_payload_commitment_sha256 = EXCLUDED.protected_payload_commitment_sha256, \
+                    recipient_ref = EXCLUDED.recipient_ref, roundtrip_verified = EXCLUDED.roundtrip_verified, \
+                    platform_contract_id = EXCLUDED.platform_contract_id, \
+                    protected_payload_safe_view = EXCLUDED.protected_payload_safe_view, created_at = EXCLUDED.created_at",
+            )
+            .bind(envelope_id)
+            .bind(&communication.handoff_id)
+            .bind(protected_fields)
+            .bind(&communication.payload.payload_commitment_sha256)
+            .bind(protected_payload_commitment)
+            .bind(&communication.payload.recipient_ref)
+            .bind(&communication.payload.platform_contract_id)
+            .bind(&communication.payload.safe_view)
+            .bind(created_at)
+            .execute(&mut *transaction)
+            .await?;
+
+            sqlx::query(
+                "DELETE FROM apta_evidence.tcrypt_field_transactions WHERE handoff_id = $1",
+            )
+            .bind(&communication.handoff_id)
+            .execute(&mut *transaction)
+            .await?;
+            for field in &communication.payload.protection_evidence {
+                sqlx::query(
+                    "INSERT INTO apta_evidence.tcrypt_field_transactions \
+                        (handoff_id, field_name, reference_commitment_sha256, location, roundtrip_verified, \
+                         mask_block_height, mask_batch_id, mask_result_sha256, unmask_block_height, \
+                         unmask_batch_id, unmask_result_sha256, created_at) \
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                )
+                .bind(&communication.handoff_id)
+                .bind(&field.field)
+                .bind(&field.reference_commitment)
+                .bind(i64::from(field.location))
+                .bind(field.roundtrip_verified)
+                .bind(field.mask_block_height)
+                .bind(&field.mask_batch_id)
+                .bind(&field.mask_result_sha256)
+                .bind(field.unmask_block_height)
+                .bind(&field.unmask_batch_id)
+                .bind(&field.unmask_result_sha256)
+                .bind(created_at)
+                .execute(&mut *transaction)
+                .await?;
+            }
+
+            let safe_payload = json!({
+                "handoff_id": communication.handoff_id,
+                "purpose": communication.purpose,
+                "payload_mode": "tokenized",
+                "protected_payload_commitment_sha256": protected_payload_commitment,
+            });
+            sqlx::query(
+                "INSERT INTO apta_evidence.execution_records \
+                    (execution_record_id, application_id, workflow_id, sequence_number, event_type, actor_ref, \
+                     safe_payload, payload_sha256, previous_record_sha256, record_type, custody_model, \
+                     external_receipt_id, receipt_location, signature_algorithm, block_height, batch_id, created_at) \
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'signed_receipt','weilliptic_finalized',$10,$11,$12,$13,$14,$15) \
+                 ON CONFLICT (workflow_id, sequence_number) DO UPDATE SET \
+                    execution_record_id = EXCLUDED.execution_record_id, event_type = EXCLUDED.event_type, \
+                    actor_ref = EXCLUDED.actor_ref, safe_payload = EXCLUDED.safe_payload, \
+                    payload_sha256 = EXCLUDED.payload_sha256, previous_record_sha256 = EXCLUDED.previous_record_sha256, \
+                    record_type = EXCLUDED.record_type, custody_model = EXCLUDED.custody_model, \
+                    external_receipt_id = EXCLUDED.external_receipt_id, receipt_location = EXCLUDED.receipt_location, \
+                    signature_algorithm = EXCLUDED.signature_algorithm, block_height = EXCLUDED.block_height, \
+                    batch_id = EXCLUDED.batch_id, created_at = EXCLUDED.created_at",
+            )
+            .bind(&communication.evidence.record_id)
+            .bind(&ledger.application_id)
+            .bind(&workflow_id)
+            .bind(i64::from(communication.sequence_number))
+            .bind(&communication.evidence.event_type)
+            .bind(&communication.evidence.actor_ref)
+            .bind(safe_payload)
+            .bind(&communication.evidence.payload_sha256)
+            .bind(&communication.evidence.previous_record_sha256)
+            .bind(external_receipt_id)
+            .bind(communication.evidence.receipt_location)
+            .bind(&communication.evidence.signature_algorithm)
+            .bind(communication.evidence.block_height)
+            .bind(&communication.evidence.batch_id)
+            .bind(created_at)
+            .execute(&mut *transaction)
+            .await?;
+        }
+
+        sqlx::query("UPDATE apta_agent.workflow_instances SET execution_mode = 'weilliptic', last_heartbeat_at = now() WHERE workflow_id = $1")
+            .bind(&workflow_id)
+            .execute(&mut *transaction)
+            .await?;
+        transaction.commit().await?;
+        Ok(())
+    }
+}
+
+fn validate_proven_ledger(ledger: &AgentCommunicationLedger) -> Result<(), StorageError> {
+    if ledger.execution_mode != "weilliptic" || ledger.communications.is_empty() {
+        return Err(StorageError::AgentCommunicationIntegrity(
+            "only a non-empty, fully proven Weilliptic ledger can be persisted".into(),
+        ));
+    }
+    for communication in &ledger.communications {
+        if communication.payload.protection_provider != "tcrypt"
+            || communication.payload.roundtrip_verified != Some(true)
+            || communication.payload.protection_evidence.is_empty()
+            || communication
+                .payload
+                .protection_evidence
+                .iter()
+                .any(|field| !field.roundtrip_verified)
+            || communication.evidence.external_receipt_id.is_none()
+            || !communication
+                .evidence
+                .verification_status
+                .contains("persisted")
+        {
+            return Err(StorageError::AgentCommunicationIntegrity(format!(
+                "handoff {} does not contain finalized TCrypt and auditor evidence",
+                communication.handoff_id
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn row_to_communication(row: sqlx::postgres::PgRow) -> Result<AgentCommunication, sqlx::Error> {
@@ -304,8 +550,8 @@ fn row_to_communication(row: sqlx::postgres::PgRow) -> Result<AgentCommunication
             implementation_kind: row.try_get("to_implementation_kind")?,
         },
         payload: CommunicationPayload {
-            mode: row.try_get("payload_mode")?,
-            safe_view: row.try_get::<Value, _>("payload_safe_view")?,
+            mode: row.try_get("projected_payload_mode")?,
+            safe_view: row.try_get::<Value, _>("projected_payload_safe_view")?,
             payload_commitment_sha256: payload_sha256.clone(),
             contains_restricted_fields: row.try_get("contains_restricted_fields")?,
             envelope_id: row
@@ -323,7 +569,10 @@ fn row_to_communication(row: sqlx::postgres::PgRow) -> Result<AgentCommunication
             recipient_ref,
             roundtrip_verified: row.try_get("roundtrip_verified")?,
             platform_contract_id: row.try_get("platform_contract_id")?,
-            protection_evidence: vec![],
+            protection_evidence: serde_json::from_value(
+                row.try_get::<Value, _>("protection_evidence")?,
+            )
+            .unwrap_or_default(),
         },
         evidence: CommunicationEvidence {
             record_id: row
@@ -343,7 +592,7 @@ fn row_to_communication(row: sqlx::postgres::PgRow) -> Result<AgentCommunication
                 .unwrap_or(payload_sha256),
             previous_record_sha256: row.try_get("previous_record_sha256")?,
             external_receipt_id,
-            receipt_location: None,
+            receipt_location: row.try_get("receipt_location")?,
             signature_algorithm: row.try_get("signature_algorithm")?,
             block_height: row.try_get("block_height")?,
             batch_id: row.try_get("batch_id")?,
@@ -356,4 +605,168 @@ fn row_to_communication(row: sqlx::postgres::PgRow) -> Result<AgentCommunication
             },
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use apta_domain::CommunicationProtectionEvidence;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn conventional_ledger_cannot_be_persisted_as_external_proof() {
+        let repository = MemoryCaseRepository::seeded();
+        let ledger = repository
+            .agent_communication_ledger("app_demo_001")
+            .await
+            .expect("conventional ledger");
+
+        let error = repository
+            .persist_agent_communication_proof(&ledger)
+            .await
+            .expect_err("conventional records must not be promoted to proof");
+
+        assert!(matches!(
+            error,
+            StorageError::AgentCommunicationIntegrity(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn fully_proven_ledger_survives_a_repository_read() {
+        let repository = MemoryCaseRepository::seeded();
+        let mut ledger = repository
+            .agent_communication_ledger("app_demo_001")
+            .await
+            .expect("conventional ledger");
+        ledger.execution_mode = "weilliptic".into();
+        for communication in &mut ledger.communications {
+            communication.payload.mode = "tokenized".into();
+            communication.payload.envelope_id = Some(format!(
+                "apta:test-envelope:{}",
+                communication.sequence_number
+            ));
+            communication.payload.protection_provider = "tcrypt".into();
+            communication.payload.protected_fields = vec!["applicant_ref".into()];
+            communication.payload.protected_payload_commitment_sha256 = Some("1".repeat(64));
+            communication.payload.roundtrip_verified = Some(true);
+            communication.payload.protection_evidence = vec![CommunicationProtectionEvidence {
+                field: "applicant_ref".into(),
+                reference_commitment: "2".repeat(64),
+                location: communication.sequence_number,
+                roundtrip_verified: true,
+                mask_block_height: 101,
+                mask_batch_id: "batch-mask".into(),
+                mask_result_sha256: "3".repeat(64),
+                unmask_block_height: 102,
+                unmask_batch_id: "batch-unmask".into(),
+                unmask_result_sha256: "4".repeat(64),
+            }];
+            communication.evidence.external_receipt_id = Some(format!(
+                "auditor-test-receipt-{}",
+                communication.sequence_number
+            ));
+            communication.evidence.verification_status = "live_auditor_receipt_persisted".into();
+        }
+
+        repository
+            .persist_agent_communication_proof(&ledger)
+            .await
+            .expect("persist proven ledger");
+        let reloaded = repository
+            .agent_communication_ledger("app_demo_001")
+            .await
+            .expect("reload proven ledger");
+
+        assert_eq!(reloaded, ledger);
+        assert!(reloaded.communications.iter().all(|communication| {
+            communication.payload.protection_provider == "tcrypt"
+                && communication.evidence.external_receipt_id.is_some()
+        }));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a disposable PostgreSQL database in DATABASE_URL"]
+    async fn postgres_roundtrip_preserves_receipt_and_tcrypt_transaction_evidence() {
+        let database_url = std::env::var("DATABASE_URL")
+            .expect("DATABASE_URL must point to a disposable PostgreSQL database");
+        let repository = PostgresCaseRepository::connect(&database_url)
+            .await
+            .expect("connect and migrate disposable database");
+        let mut ledger = repository
+            .agent_communication_ledger("app_demo_001")
+            .await
+            .expect("seeded communication ledger");
+        ledger.execution_mode = "weilliptic".into();
+        for communication in &mut ledger.communications {
+            let sequence = communication.sequence_number;
+            communication.payload.mode = "tokenized".into();
+            communication.payload.safe_view = json!({
+                "tcrypt_token": format!("test-token-{sequence}"),
+            });
+            communication.payload.envelope_id = Some(format!("apta:test-envelope:{sequence}"));
+            communication.payload.protection_provider = "tcrypt".into();
+            communication.payload.protected_fields = vec!["synthetic_test_field".into()];
+            communication.payload.protected_payload_commitment_sha256 =
+                Some(format!("{sequence:064x}"));
+            communication.payload.roundtrip_verified = Some(true);
+            communication.payload.platform_contract_id = Some("test-tcrypt-contract".into());
+            communication.payload.protection_evidence = vec![CommunicationProtectionEvidence {
+                field: "synthetic_test_field".into(),
+                reference_commitment: format!("{:064x}", sequence + 100),
+                location: sequence,
+                roundtrip_verified: true,
+                mask_block_height: i64::from(1_000 + sequence),
+                mask_batch_id: format!("mask-batch-{sequence}"),
+                mask_result_sha256: format!("{:064x}", sequence + 200),
+                unmask_block_height: i64::from(2_000 + sequence),
+                unmask_batch_id: format!("unmask-batch-{sequence}"),
+                unmask_result_sha256: format!("{:064x}", sequence + 300),
+            }];
+            communication.evidence.record_id = format!("test-weilliptic-record-{sequence}");
+            communication.evidence.event_type = "agent.handoff.protected".into();
+            communication.evidence.record_type = "signed_receipt".into();
+            communication.evidence.custody_model = "weilliptic_finalized".into();
+            communication.evidence.created_at = Utc::now().to_rfc3339();
+            communication.evidence.payload_sha256 = format!("{:064x}", sequence + 400);
+            communication.evidence.external_receipt_id =
+                Some(format!("test-auditor-receipt-{sequence}"));
+            communication.evidence.receipt_location = Some(i64::from(sequence));
+            communication.evidence.signature_algorithm =
+                Some("wallet_signed_weilchain_transaction".into());
+            communication.evidence.block_height = Some(i64::from(3_000 + sequence));
+            communication.evidence.batch_id = Some(format!("receipt-batch-{sequence}"));
+            communication.evidence.verification_status = "live_auditor_receipt_persisted".into();
+        }
+
+        repository
+            .persist_agent_communication_proof(&ledger)
+            .await
+            .expect("persist complete proof projection");
+        let reloaded = repository
+            .agent_communication_ledger("app_demo_001")
+            .await
+            .expect("reload proof projection");
+
+        assert_eq!(reloaded.execution_mode, "weilliptic");
+        assert_eq!(
+            reloaded.communications[0]
+                .evidence
+                .external_receipt_id
+                .as_deref(),
+            Some("test-auditor-receipt-1")
+        );
+        assert_eq!(
+            reloaded.communications[0].payload.safe_view["tcrypt_token"],
+            "test-token-1"
+        );
+        assert_eq!(
+            reloaded.communications[0].payload.protection_evidence[0].mask_block_height,
+            1_001
+        );
+        assert_eq!(
+            reloaded.communications[0].evidence.verification_status,
+            "platform_finalized"
+        );
+    }
 }

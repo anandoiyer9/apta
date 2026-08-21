@@ -584,6 +584,19 @@ async fn prove_agent_communications(
 ) -> Result<Json<Value>, ApiError> {
     let application = state.engine.application(&id).await?;
     let mut ledger = state.engine.agent_communication_ledger(&id).await?;
+    if ledger.execution_mode == "weilliptic"
+        && ledger.communications.iter().all(|communication| {
+            communication.payload.protection_provider == "tcrypt"
+                && communication.payload.roundtrip_verified == Some(true)
+                && communication.evidence.external_receipt_id.is_some()
+                && communication
+                    .evidence
+                    .verification_status
+                    .contains("finalized")
+        })
+    {
+        return Ok(Json(serde_json::to_value(ledger)?));
+    }
     let runtime_status = state.weilliptic.status();
     let contract_id = runtime_status.tcrypt_contract_id.clone();
     let mut previous_receipt_sha256: Option<String> = None;
@@ -673,6 +686,11 @@ async fn prove_agent_communications(
 
         communication.payload.mode = "tokenized".into();
         communication.payload.safe_view = serde_json::from_str(&protected.protected_json)?;
+        communication.payload.envelope_id = Some(format!(
+            "apta:tcrypt-envelope:{}:{}",
+            communication.handoff_id,
+            &protected.protected_sha256[..12]
+        ));
         communication.payload.protection_provider = "tcrypt".into();
         communication.payload.protected_fields = protected.protected_fields.clone();
         communication.payload.protected_payload_commitment_sha256 =
@@ -701,7 +719,7 @@ async fn prove_agent_communications(
         communication.evidence.event_type = event.kind;
         communication.evidence.actor_ref = communication.from.code.clone();
         communication.evidence.record_type = "signed_receipt".into();
-        communication.evidence.custody_model = "weilliptic_auditor_persisted".into();
+        communication.evidence.custody_model = "weilliptic_finalized".into();
         communication.evidence.created_at = audit.submitted_at;
         communication.evidence.payload_sha256 = audit.receipt_sha256.clone();
         communication.evidence.previous_record_sha256 = audit.previous_receipt_sha256;
@@ -723,7 +741,12 @@ async fn prove_agent_communications(
         .map(|id| format!("weilliptic_tcrypt_contract:{id}"))
         .unwrap_or_else(|| "weilliptic_tcrypt_contract".into());
     ledger.source.evidence_relation = "weilliptic_auditor_persisted_receipts".into();
-    Ok(Json(serde_json::to_value(ledger)?))
+    state
+        .engine
+        .persist_agent_communication_proof(&ledger)
+        .await?;
+    let persisted = state.engine.agent_communication_ledger(&id).await?;
+    Ok(Json(serde_json::to_value(persisted)?))
 }
 async fn submission_workspace(
     State(state): State<AppState>,

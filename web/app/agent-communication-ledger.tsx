@@ -115,6 +115,7 @@ export function AgentCommunicationLedgerView({
   const [proving, setProving] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? (deploymentMode === "weilliptic" ? "http://127.0.0.1:8311" : "http://127.0.0.1:8310");
+  const proofPersisted = ledger?.execution_mode === "weilliptic";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -183,8 +184,8 @@ export function AgentCommunicationLedgerView({
             <i />{loading ? "Reading records" : error ? "Source unavailable" : ledger?.execution_mode === "weilliptic" ? "Live proof returned" : "Live records"}
           </span>
           {deploymentMode === "weilliptic" && (
-            <button className="ledger-proof-button" type="button" disabled={loading || Boolean(error) || proving} onClick={() => void proveCommunications()}>
-              {proving ? "TCrypt + receipts executing…" : ledger?.execution_mode === "weilliptic" ? "Run protected evidence again" : "Protect + receipt every handoff"}
+            <button className="ledger-proof-button" type="button" disabled={loading || Boolean(error) || proving || proofPersisted} onClick={() => void proveCommunications()}>
+              {proving ? "TCrypt + receipts executing…" : proofPersisted ? "Protected evidence persisted" : "Protect + receipt every handoff"}
             </button>
           )}
         </div>

@@ -69,6 +69,8 @@ pub enum StorageError {
     UnderwritingIntegrity(String),
     #[error("evidence graph persistence integrity error: {0}")]
     EvidenceGraphIntegrity(String),
+    #[error("agent communication proof persistence integrity error: {0}")]
+    AgentCommunicationIntegrity(String),
     #[error("principal is not authorized for operational mortgage capability {0}")]
     OperationalUnauthorized(String),
     #[error("operational mortgage state conflict: {0}")]
@@ -119,6 +121,7 @@ pub type DynMortgageRepository = Arc<dyn MortgageRepository>;
 pub struct MemoryCaseRepository {
     cases: RwLock<BTreeMap<String, ApplicationDetail>>,
     receipts: RwLock<BTreeMap<String, ReceiptRecord>>,
+    agent_communication_proofs: RwLock<BTreeMap<String, apta_domain::AgentCommunicationLedger>>,
     submission_state: RwLock<submission::MemorySubmissionState>,
     pub(crate) underwriting_state: RwLock<underwriting::MemoryUnderwritingState>,
     pub(crate) evidence_graph_state: RwLock<evidence_graph::MemoryEvidenceGraphState>,
@@ -133,6 +136,7 @@ impl MemoryCaseRepository {
         Self {
             cases: RwLock::new(cases),
             receipts: RwLock::new(BTreeMap::new()),
+            agent_communication_proofs: RwLock::new(BTreeMap::new()),
             submission_state: RwLock::new(submission::MemorySubmissionState::seeded()),
             underwriting_state: RwLock::new(underwriting::MemoryUnderwritingState::seeded()),
             evidence_graph_state: RwLock::new(evidence_graph::MemoryEvidenceGraphState::default()),
