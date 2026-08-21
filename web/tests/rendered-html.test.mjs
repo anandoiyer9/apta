@@ -33,18 +33,19 @@ test("server-renders the mortgage operations workbench", async () => {
   const html = await response.text();
   assert.match(html, /<title>Apta — Mortgage Operations Control Plane<\/title>/i);
   assert.match(html, /Mortgage operations/);
-  assert.match(html, /Portfolio provenance: synthetic/i);
-  assert.match(html, /Meera Shah/);
-  assert.match(html, /San Francisco/);
-  assert.match(html, /Approve with conditions/);
-  assert.match(html, /Human underwriting review required/);
+  assert.match(html, /Portfolio provenance: deterministic synthetic/i);
+  assert.match(html, /Retail mortgage work queues/);
+  assert.match(html, /normalized PostgreSQL application/i);
+  assert.match(html, /Proof plane: Weilliptic receipts/i);
+  assert.match(html, /Loan pipeline/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/i);
 });
 
-test("renders the live Weilliptic evidence controls and keeps the demo non-voice", async () => {
-  const [css, page, ledger, layout, packageJson] = await Promise.all([
+test("renders the operational workbench and live Weilliptic evidence controls without voice", async () => {
+  const [css, page, operations, ledger, layout, packageJson] = await Promise.all([
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/operational-mortgage.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/agent-communication-ledger.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
@@ -70,6 +71,20 @@ test("renders the live Weilliptic evidence controls and keeps the demo non-voice
   assert.match(ledger, /TCrypt-protected payload/);
   assert.match(ledger, /Weilliptic receipt/);
   assert.match(ledger, /mask block/);
+  assert.match(page, /Current architecture/);
+  assert.match(operations, /Not processed/);
+  assert.match(operations, /Awaiting sign-off/);
+  assert.match(operations, /Three-bureau credit agent review/i);
+  assert.match(operations, /Start agent review/);
+  assert.match(operations, /Separation of duties enforced/);
+  assert.match(operations, /Specific reasons delivered to the applicant/);
+  assert.match(operations, /MATCHED-FILE ANALYSIS/);
+  assert.match(operations, /CONVENTIONAL EVIDENCE CUSTODY/);
+  assert.match(ledger, /agent-communications/);
+  assert.match(ledger, /Agent communication ledger/);
+  assert.match(ledger, /Readable task payload/);
+  assert.match(ledger, /Application log record/);
+  assert.match(ledger, /Institution-custodied logs/);
   assert.doesNotMatch(ledger, /wrcpt-|tcrypt:v1:apt-/);
   assert.doesNotMatch(page, /microphone|speech-to-text|text-to-speech|voice agent/i);
   assert.match(css, /--navy-950/);

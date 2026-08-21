@@ -19,11 +19,13 @@ use tokio::sync::RwLock;
 
 mod agent_communication;
 mod evidence_graph;
+mod operational;
 mod submission;
 mod underwriting;
 
 pub use agent_communication::AgentCommunicationRepository;
 pub use evidence_graph::EvidenceGraphRepository;
+pub use operational::OperationalRepository;
 pub use submission::{SubmissionRepository, synthetic_submission_draft};
 pub use underwriting::{UnderwritingRepository, synthetic_underwriting_source};
 
@@ -67,6 +69,12 @@ pub enum StorageError {
     UnderwritingIntegrity(String),
     #[error("evidence graph persistence integrity error: {0}")]
     EvidenceGraphIntegrity(String),
+    #[error("principal is not authorized for operational mortgage capability {0}")]
+    OperationalUnauthorized(String),
+    #[error("operational mortgage state conflict: {0}")]
+    OperationalStateConflict(String),
+    #[error("operational mortgage validation failed: {0}")]
+    OperationalValidation(String),
 }
 
 #[async_trait]
@@ -92,6 +100,7 @@ pub trait MortgageRepository:
     + UnderwritingRepository
     + EvidenceGraphRepository
     + AgentCommunicationRepository
+    + OperationalRepository
 {
 }
 
@@ -101,6 +110,7 @@ impl<T> MortgageRepository for T where
         + UnderwritingRepository
         + EvidenceGraphRepository
         + AgentCommunicationRepository
+        + OperationalRepository
 {
 }
 

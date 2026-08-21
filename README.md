@@ -2,7 +2,7 @@
 
 **Apta** is a Rust-first, explainable mortgage loan-manufacturing control plane. The name is derived from Sanskrit *āpta*—trusted, reliable, or authoritative—while reading as a compact enterprise product name. It demonstrates how bounded AI specialists, deterministic policy and calculation services, approved agency AUS integrations, and accountable humans can cooperate without turning a language model into a lender.
 
-The banker-facing demo follows **retail conventional purchase** cases across conforming, high-balance, condominium, closing, and post-close lanes. Its six cases are calibrated to current San Francisco, San Jose, Dallas, Miami, Tampa, and Brooklyn market aggregates. Every applicant, address, document, bureau response, identifier, and decision remains synthetic.
+The banker-facing operating surface follows an **80-application retail conventional purchase portfolio** across unprocessed, processing, human-review, approved, declined, and compliance-investigation queues. Cases span conforming and high-balance properties in San Francisco, San Jose, Dallas, Miami, Tampa, and Brooklyn. Every applicant, address, document, bureau response, identifier, and decision is deterministic synthetic data stored in PostgreSQL.
 
 > This is a reference implementation and demonstration—not a production LOS, lender policy, credit decision, compliance conclusion, or legal advice. Production deployment requires bank Credit Risk, Compliance, Fair Lending, Legal, Information Security, Model Risk Management, third-party risk, and independent validation.
 
@@ -22,6 +22,10 @@ The banker-facing demo follows **retail conventional purchase** cases across con
 - Axum REST endpoints and a server-sent-event stream for redacted case activity.
 - A responsive mortgage operations workbench with pipeline, loan workspace, workflow map, evidence graph, approval center, compliance/delivery console, and under-the-hood event wire.
 - On `weilliptic-v2`, a live Weilliptic adapter that issues wallet-authorized WeilChain receipt transactions, protects selected current-case handoffs when an active TCrypt applet is configured, and persists a commitment-only Cerebrum StepAgent pause at human underwriting authority. No local proof fallback is available on this branch.
+- Database-derived work queues for 80 applications, with search, pagination, assignment, stage age, SLA, credit, ratios, conditions, and compliance signals.
+- A live seven-agent operational workflow covering document intelligence, three-bureau credit, income and employment, appraisal and local comparables, actuarial risk/pricing, compliance, and grounded decision explanation. Six persisted handoffs lead to a separate human-authority step.
+- Loan-officer and senior-underwriter workspaces with source-document inspection, three individual bureau reports, deterministic DTI/LTV, appraisal comparables, APOR/HPML context, applied policy retrievals, separation of duties, and final approve/decline/suspend controls.
+- Compliance investigations for challenged declines, including the consumer allegation, specific adverse-action reasons, decision factors, source evidence, policy/RAG results, protected-monitoring-data isolation, similarly situated approved comparators, pricing deltas, and conventional evidence-custody limitations.
 - Offline, deterministic synthetic scenarios—no third-party credentials or model spend required.
 - No voice, phone, microphone, audio, speech, or conversational primary-agent surface.
 
@@ -45,7 +49,7 @@ flowchart LR
 
 ## Run it
 
-Prerequisites: Rust 1.97.1, Node.js 22.13+, and npm. PostgreSQL is optional.
+Prerequisites: Rust 1.97.1, Node.js 22.13+, npm, and PostgreSQL 15+ for the full operating portfolio.
 
 Initialize the pinned WADK submodule after cloning the Weilliptic branch:
 
@@ -59,7 +63,7 @@ Terminal 1:
 cargo run -p apta-api
 ```
 
-Without `DATABASE_URL`, the API starts with an in-memory synthetic portfolio. To use PostgreSQL:
+Without `DATABASE_URL`, the API starts in a limited in-memory development mode. The operational queues, document corpus, agent communications, decisions, and compliance investigations require PostgreSQL:
 
 ```bash
 export DATABASE_URL=postgres://anandr@127.0.0.1:5432/apta
@@ -74,14 +78,14 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by the web development server. The workbench reports whether it reached the Rust API at `http://127.0.0.1:8080`; it retains a client-side scripted replay if the API is unavailable.
+Open the local URL printed by the web development server. The workbench reports whether it reached the Rust API at `http://127.0.0.1:8080`; operational actions fail visibly if the API is unavailable and are never synthesized in the browser.
 
 If the default ports are occupied, run the API and UI on a dedicated pair:
 
 ```bash
-APP_BIND=127.0.0.1:8310 APP_CORS_ORIGINS=http://localhost:4310 cargo run -p apta-api
+APP_BIND=127.0.0.1:8310 APP_CORS_ORIGINS=http://127.0.0.1:4310 cargo run -p apta-api
 cd web
-NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8310 npm run dev -- --port 4310
+NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8310 npm run dev -- --hostname 127.0.0.1 --port 4310
 ```
 
 Alternatively, with Docker available:
@@ -96,9 +100,12 @@ docker compose up --build
 2. Open **Decision workspace** as Maya Chen and run underwriting. Show the six persisted specialist runs, three-bureau representative score, deterministic `75.00%` LTV and DTI, five policy findings, current AUS-style output, and the decision agent stopping at human authority.
 3. Switch to **Decision agent** and show that the server rejects a final determination. Switch to senior underwriter Robert Ellis, review the pinned versions and condition, then commit the human conditional approval. The action cannot commit until its synchronous fail-closed receipt verifies.
 4. Open **Evidence graph**. Traverse the stored path from restricted source commitments through verified claims, calculations and policy, the model output, recommendation, human determination, domain events, and both receipt signatures. Run the modified-copy, missing-receipt, and broken-link challenges, then create a regulator disclosure package that omits restricted applicant values.
-5. Continue in **Loan pipeline** and call out operational signals across the wider synthetic portfolio: owner, stage, condition count, approvals, compliance SLA, and lock exposure.
-6. In **Compliance**, show TRID and valuation clocks, changed-circumstance review, rate lock, pre-funding/post-close QC, HMDA, UCD, ULDD, saleability, and servicing readiness.
-7. Finish in **Under the hood**. On `main`, show how protected infrastructure can still hand readable synthetic PII between authorized runtimes and retain conventional operator-custodied logs. On `weilliptic-v2`, run the same workflow with live TCrypt field protection, a wallet-authorized receipt transaction, and the durable Cerebrum human gate.
+5. Start in **Loan pipeline** as Maya Chen. Contrast the database-backed **Not processed** and **Awaiting sign-off** queues. Open an unprocessed application and select **Start review**; the workflow executes seven bounded agents, persists six communications, and creates a human-authority task.
+6. In **Loan workspace**, inspect the three bureau reports, DTI/LTV, appraisal and local comparables, pricing/APOR assessment, source documents, decision factors, and the exact versioned policy sections retrieved for the file.
+7. In **Workflow map**, open the agent communication blocks. Run live protection so each real handoff replaces its readable representation with TCrypt-returned tokens and gains an auditor-issued receipt with platform transaction evidence.
+8. In **Approval center**, switch between Maya Chen and Robert Ellis to demonstrate separation of duties. Only Robert can issue the final credit determination; a decline requires a cataloged, applicant-facing adverse-action reason.
+9. Open **Compliance** to investigate Isabella Carter's challenged decline. Review the allegation, source-linked adverse reason, policy retrievals, protected-attribute firewall, three matched approvals, document corpus, and the receipt-backed evidence chain.
+10. Finish in **Under the hood**. Contrast the main branch's institution-custodied logs and readable authorized-runtime handoffs with this branch's TCrypt-protected payloads, auditor-issued receipts, and durable Cerebrum human gate.
 
 On `weilliptic-v2`, **Under the hood** is a live evidence workspace rather than a static
 comparison. Its three actions call the Rust API to issue a workflow receipt, TCrypt-protect
@@ -116,6 +123,11 @@ For the two-browser presentation, use the exact worktree and port commands in th
 | `GET` | `/api/platform` | Product boundary and authority principles |
 | `GET` | `/api/weilliptic/status` | Weilliptic SDK pin, configured public contracts, wallet identity, and process-local live-verification state |
 | `GET` | `/api/portfolio` | Pipeline metrics and case summaries |
+| `GET` | `/api/operations/queues` | Paginated operational queues and portfolio counts; requires principal identity |
+| `GET` | `/api/operations/applications/{id}` | Loan-officer decision file with documents, bureaus, agents, policy, pricing, and evidence custody |
+| `POST` | `/api/operations/applications/{id}/process` | Execute the live bounded-agent workflow and open human review |
+| `POST` | `/api/operations/applications/{id}/determine` | Authorized final human determination with specific decline reasons |
+| `GET` | `/api/operations/applications/{id}/compliance` | Compliance investigation, fair-lending comparators, complaint, and adverse-action review |
 | `GET` | `/api/applications/{id}` | Complete synthetic case workspace |
 | `GET` | `/api/applications/{id}/submission` | Borrower/operator submission workspace; requires `X-Apta-Principal-Id` |
 | `POST` | `/api/applications/{id}/submission` | Idempotent borrower submission; requires principal, expected-version, idempotency, and correlation headers |

@@ -170,7 +170,6 @@ export function AgentCommunicationLedgerView({
       setProving(false);
     }
   };
-
   return (
     <section className={`panel communication-ledger-panel ledger-mode-${deploymentMode}`}>
       <div className="communication-ledger-heading">
@@ -281,8 +280,9 @@ export function AgentCommunicationLedgerView({
                           <div><dt>Custody</dt><dd>{label(communication.evidence.custody_model)}</dd></div>
                           <div><dt>Payload hash</dt><dd>{shortHash(communication.evidence.payload_sha256)}</dd></div>
                           {hasReceipt && <div><dt>Auditor storage</dt><dd>{communication.evidence.receipt_location !== null ? `Location ${communication.evidence.receipt_location}` : "Persisted"}</dd></div>}
+                          {hasReceipt && <div><dt>Chain position</dt><dd>{communication.evidence.block_height ? `Block ${communication.evidence.block_height}` : "Finalization recorded"}{communication.evidence.batch_id ? ` · ${communication.evidence.batch_id}` : ""}</dd></div>}
                         </dl>
-                        <p>{hasReceipt ? "The platform-issued receipt binds this action to its actor and protected payload commitment; its ID and storage location come directly from the auditor applet." : "This record supports observability and replay, but remains under the institution&apos;s administrative custody."}</p>
+                        <p>{hasReceipt ? "The auditor-issued receipt binds this action to its actor and protected payload commitment; its ID, storage location, and transaction evidence come from the platform response." : "This record supports observability and replay, but remains under the institution&apos;s administrative custody."}</p>
                       </section>
                     </div>
 

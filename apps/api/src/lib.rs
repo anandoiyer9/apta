@@ -9,9 +9,9 @@ use std::{
 
 use apta_domain::{
     ApprovalCommand, CommunicationProtectionEvidence, EvidenceChallengeCommand,
-    EvidenceChallengeMode, HumanDeterminationCommand, RunUnderwritingCommand,
-    SelectiveDisclosureCommand, Sha256Commitment, SubmitApplicationCommand, TimelineEvent,
-    UnderwritingOutcome, WorkStatus,
+    EvidenceChallengeMode, HumanDeterminationCommand, OperationalDeterminationCommand,
+    OperationalQueueKind, RunUnderwritingCommand, SelectiveDisclosureCommand, Sha256Commitment,
+    SubmitApplicationCommand, TimelineEvent, UnderwritingOutcome, WorkStatus,
 };
 use apta_orchestrator::{LoanEngine, OrchestratorError};
 use apta_storage::{DynMortgageRepository, MemoryCaseRepository, PostgresCaseRepository};
@@ -23,7 +23,7 @@ use apta_weilliptic::{
 use async_stream::stream;
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response, sse::Event, sse::KeepAlive, sse::Sse},
     routing::{get, post},
@@ -128,6 +128,23 @@ pub fn app_with_weilliptic(
             get(cerebrum_context),
         )
         .route("/api/portfolio", get(portfolio))
+        .route("/api/operations/queues", get(operational_queue))
+        .route(
+            "/api/operations/applications/{id}",
+            get(operational_case_review),
+        )
+        .route(
+            "/api/operations/applications/{id}/compliance",
+            get(compliance_case_review),
+        )
+        .route(
+            "/api/operations/applications/{id}/process",
+            post(process_operational_application),
+        )
+        .route(
+            "/api/operations/applications/{id}/determine",
+            post(determine_operational_application),
+        )
         .route("/api/applications/{id}", get(application))
         .route(
             "/api/applications/{id}/agent-communications",
@@ -410,6 +427,139 @@ async fn portfolio(State(state): State<AppState>) -> Result<Json<Value>, ApiErro
     Ok(Json(serde_json::to_value(state.engine.portfolio().await?)?))
 }
 
+#[derive(Deserialize)]
+struct OperationalQueueQuery {
+    #[serde(default = "default_operational_queue")]
+    queue: String,
+    #[serde(default = "default_page")]
+    page: u32,
+    #[serde(default = "default_page_size")]
+    page_size: u32,
+    search: Option<String>,
+}
+
+fn default_operational_queue() -> String {
+    "human_review".into()
+}
+
+const fn default_page() -> u32 {
+    1
+}
+
+const fn default_page_size() -> u32 {
+    25
+}
+
+fn parse_operational_queue(value: &str) -> Result<OperationalQueueKind, ApiError> {
+    match value {
+        "unprocessed" => Ok(OperationalQueueKind::Unprocessed),
+        "processing" => Ok(OperationalQueueKind::Processing),
+        "human_review" => Ok(OperationalQueueKind::HumanReview),
+        "final_approved" => Ok(OperationalQueueKind::FinalApproved),
+        "final_declined" => Ok(OperationalQueueKind::FinalDeclined),
+        "compliance_review" => Ok(OperationalQueueKind::ComplianceReview),
+        "all" => Ok(OperationalQueueKind::All),
+        _ => Err(ApiError::bad_request(
+            "invalid_queue",
+            "queue must be unprocessed, processing, human_review, final_approved, final_declined, compliance_review, or all",
+        )),
+    }
+}
+
+async fn operational_queue(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<OperationalQueueQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?;
+    let queue = parse_operational_queue(&query.queue)?;
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .operational_queue(
+                principal_id,
+                queue,
+                query.page,
+                query.page_size,
+                query.search.as_deref(),
+            )
+            .await?,
+    )?))
+}
+
+async fn operational_case_review(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?;
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .operational_case_review(&id, principal_id)
+            .await?,
+    )?))
+}
+
+async fn compliance_case_review(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?;
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .compliance_case_review(&id, principal_id)
+            .await?,
+    )?))
+}
+
+async fn process_operational_application(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?;
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .process_operational_application(&id, principal_id)
+            .await?,
+    )?))
+}
+
+#[derive(Deserialize)]
+struct OperationalDeterminationBody {
+    outcome: String,
+    rationale: String,
+    #[serde(default)]
+    adverse_action_reason_codes: Vec<String>,
+}
+
+async fn determine_operational_application(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<OperationalDeterminationBody>,
+) -> Result<Json<Value>, ApiError> {
+    let principal_id = required_header(&headers, "x-apta-principal-id")?;
+    Ok(Json(serde_json::to_value(
+        state
+            .engine
+            .determine_operational_application(
+                &id,
+                principal_id,
+                OperationalDeterminationCommand {
+                    outcome: body.outcome,
+                    rationale: body.rationale,
+                    adverse_action_reason_codes: body.adverse_action_reason_codes,
+                },
+            )
+            .await?,
+    )?))
+}
+
 async fn application(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -575,7 +725,6 @@ async fn prove_agent_communications(
     ledger.source.evidence_relation = "weilliptic_auditor_persisted_receipts".into();
     Ok(Json(serde_json::to_value(ledger)?))
 }
-
 async fn submission_workspace(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -917,6 +1066,7 @@ impl From<OrchestratorError> for ApiError {
             | OrchestratorError::ReceiptReconciliationForbidden
             | OrchestratorError::Storage(apta_storage::StorageError::SubmissionUnauthorized(_))
             | OrchestratorError::Storage(apta_storage::StorageError::UnderwritingUnauthorized(_))
+            | OrchestratorError::Storage(apta_storage::StorageError::OperationalUnauthorized(_))
             | OrchestratorError::SubmissionValidation(
                 apta_domain::SubmissionValidationError::UnauthorizedPrincipal,
             )
@@ -943,6 +1093,13 @@ impl From<OrchestratorError> for ApiError {
             OrchestratorError::EvidenceGraph(_) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "evidence_graph_invalid")
             }
+            OrchestratorError::Storage(apta_storage::StorageError::OperationalStateConflict(_)) => {
+                (StatusCode::CONFLICT, "operational_state_conflict")
+            }
+            OrchestratorError::Storage(apta_storage::StorageError::OperationalValidation(_)) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "operational_validation_failed",
+            ),
             OrchestratorError::ReceiptRequiredUnavailable(_) => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "receipt_required_unavailable",
@@ -1182,6 +1339,78 @@ mod tests {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         );
+    }
+
+    #[tokio::test]
+    async fn operational_api_enforces_identity_roles_and_live_persistence_boundary() {
+        let app = test_app();
+        let missing_identity = app
+            .clone()
+            .oneshot(
+                Request::get("/api/operations/queues?queue=all&page=1&page_size=20")
+                    .body(Body::empty())
+                    .expect("queue request"),
+            )
+            .await
+            .expect("missing identity response");
+        assert_eq!(missing_identity.status(), StatusCode::UNAUTHORIZED);
+
+        let queue = app
+            .clone()
+            .oneshot(
+                Request::get("/api/operations/queues?queue=all&page=1&page_size=20")
+                    .header("x-apta-principal-id", "maya_chen")
+                    .body(Body::empty())
+                    .expect("authorized queue request"),
+            )
+            .await
+            .expect("queue response");
+        assert_eq!(queue.status(), StatusCode::OK);
+        let queue: serde_json::Value = serde_json::from_slice(
+            &to_bytes(queue.into_body(), usize::MAX)
+                .await
+                .expect("queue body"),
+        )
+        .expect("queue JSON");
+        assert_eq!(queue["actor"]["principal_id"], "maya_chen");
+        assert_eq!(queue["actor"]["can_start_workflow"], true);
+        assert_eq!(queue["actor"]["can_determine"], false);
+        assert_eq!(queue["synthetic_data"], true);
+
+        let forbidden_compliance = app
+            .clone()
+            .oneshot(
+                Request::get("/api/operations/applications/app_demo_001/compliance")
+                    .header("x-apta-principal-id", "maya_chen")
+                    .body(Body::empty())
+                    .expect("forbidden compliance request"),
+            )
+            .await
+            .expect("forbidden compliance response");
+        assert_eq!(forbidden_compliance.status(), StatusCode::FORBIDDEN);
+
+        let compliance = app
+            .clone()
+            .oneshot(
+                Request::get("/api/operations/applications/app_demo_001/compliance")
+                    .header("x-apta-principal-id", "ada_brooks")
+                    .body(Body::empty())
+                    .expect("compliance request"),
+            )
+            .await
+            .expect("compliance response");
+        assert_eq!(compliance.status(), StatusCode::OK);
+
+        let memory_processing_boundary = app
+            .oneshot(
+                Request::post("/api/operations/applications/app_demo_001/process")
+                    .header("x-apta-principal-id", "maya_chen")
+                    .body(Body::empty())
+                    .expect("processing request"),
+            )
+            .await
+            .expect("processing response");
+        assert_eq!(memory_processing_boundary.status(), StatusCode::CONFLICT);
     }
 
     #[tokio::test]
