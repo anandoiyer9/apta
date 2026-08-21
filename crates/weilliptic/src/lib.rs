@@ -25,7 +25,7 @@ use weil_wallet::{
 };
 
 pub const WADK_SOURCE: &str = "https://github.com/weilliptic-public/wadk";
-pub const WADK_PIN: &str = "f919974d94ada6f42c30b14f87fb5c3827741afd";
+pub const WADK_PIN: &str = "d9783cc53fe41ecfd1685bb9dadd7f15684a5e94";
 pub const RECEIPT_METHOD: &str =
     "weil_wallet::WeilClient::execute(auditor.validate_and_persist_receipt)";
 pub const TCRYPT_METHOD: &str = "TCrypt::mask / TCrypt::unmask";
@@ -514,13 +514,13 @@ fn load_wallet(config: &LiveConfig) -> Result<Wallet, LiveError> {
             "WEILLIPTIC_ACCOUNT_FILE does not point to a readable file".into(),
         ));
     }
-    let result = match config.wallet_format {
-        WalletFormat::AccountExport => Wallet::from_account_export_file(&config.wallet_path),
-        WalletFormat::Wallet => Wallet::from_wallet_file(&config.wallet_path),
-        WalletFormat::Auto => Wallet::from_account_export_file(&config.wallet_path)
-            .or_else(|_| Wallet::from_wallet_file(&config.wallet_path)),
-    };
-    result.map_err(|error| LiveError::Wallet(format!("wallet export could not be loaded: {error}")))
+    if config.wallet_format == WalletFormat::AccountExport {
+        return Err(LiveError::Configuration(
+            "current WADK requires a wallet.wc file; account-export mode is not supported".into(),
+        ));
+    }
+    Wallet::from_wallet_file(&config.wallet_path)
+        .map_err(|error| LiveError::Wallet(format!("wallet could not be loaded: {error}")))
 }
 
 struct TcryptClient {
@@ -1036,20 +1036,8 @@ async fn persist_audit_receipt(
     content: String,
 ) -> Result<(TransactionResult, AuditorReceiptResponse), LiveError> {
     let result = if let Some(contract_id) = audit_contract {
-        let method_args = serde_json::to_string(&json!({
-            "org": Value::Null,
-            "subgroup": Value::Null,
-            "hash": hash,
-            "content": content,
-        }))?;
         client
-            .execute(
-                contract_id.clone(),
-                "validate_and_persist_receipt".into(),
-                method_args,
-                Some(false),
-                Some(false),
-            )
+            .persist_audit_receipt_at_contract_with_result(contract_id.clone(), hash, content)
             .await
             .map_err(|error| LiveError::WeilChain(error.to_string()))?
     } else {

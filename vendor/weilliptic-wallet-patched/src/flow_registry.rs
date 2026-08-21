@@ -111,7 +111,8 @@ impl FlowRegistryClient {
         Ok(())
     }
 
-    /// Persists an execution context and returns the finalized transaction evidence.
+    /// Persists an execution context and returns its finalized transaction
+    /// envelope so callers can retain platform evidence.
     pub async fn persist_execution_context_with_result(
         &self,
         namespace: String,
@@ -186,7 +187,8 @@ impl FlowRegistryClient {
         Ok(())
     }
 
-    /// Deletes an execution context and returns the finalized transaction evidence.
+    /// Deletes an execution context and returns its finalized transaction
+    /// envelope so callers can retain platform evidence.
     pub async fn delete_context_with_result(
         &self,
         namespace: String,

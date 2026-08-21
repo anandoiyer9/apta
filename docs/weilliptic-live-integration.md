@@ -7,14 +7,14 @@ or authenticated human lending authority implemented on `main`.
 | Capability | Apta implementation | Success condition |
 | --- | --- | --- |
 | Execution receipts | Official WADK wallet client executing the auditor applet's `validate_and_persist_receipt` method | The auditor validates the safe content hash and returns its platform-issued receipt ID and storage location |
+| Agent handoff protection | Deployed TCrypt `mask(text)` and `unmask(hash, location)` | Every selected field is tokenized, the protected JSON contains the returned token, and an authorized-edge unmask round trip matches |
+| Durable human gate | Apta mortgage StepAgent plus Cerebrum FlowRegistry | The applet pauses at `HumanUnderwritingAuthority`, the commitment-only context is persisted, and a later human attachment resumes to `Done` |
 
 Apta uses that auditor-returned identifier verbatim as both the domain receipt ID and the
 provider proof's chain receipt ID. It does not construct a local display identifier from the
 request hash or transaction metadata. The separate transaction commitment binds the receipt ID,
 block, batch, transaction index, creation time, and returned result without pretending to be the
 wallet's raw cryptographic signature.
-| Agent handoff protection | Deployed TCrypt `mask(text)` and `unmask(hash, location)` | Every selected field is tokenized, the protected JSON contains the returned token, and an authorized-edge unmask round trip matches |
-| Durable human gate | Apta mortgage StepAgent plus Cerebrum FlowRegistry | The applet pauses at `HumanUnderwritingAuthority`, the commitment-only context is persisted, and a later human attachment resumes to `Done` |
 
 There is no local receipt signer, TCrypt substitute, fabricated chain response, or sandbox
 fallback. `GET /api/weilliptic/status` reports a capability as live-verified only after a
@@ -120,15 +120,18 @@ non-empty platform receipt ID.
 
 ## Pinned SDK and bounded compatibility patch
 
-The official public WADK is a submodule pinned to release `0.1.4`, commit
-`f919974d94ada6f42c30b14f87fb5c3827741afd`, at `vendor/weilliptic-wadk`.
+The official public WADK is a submodule pinned to commit
+`d9783cc53fe41ecfd1685bb9dadd7f15684a5e94` at `vendor/weilliptic-wadk`.
+That revision adds current wallet organization/subgroup handling and resolves the auditor
+through its current `auditor::weil` service name.
 
-WADK 0.1.4 does not expose the transaction result returned by every operation used here.
+The current WADK does not expose the transaction result returned by every operation used here.
 `vendor/weilliptic-wallet-patched` is a bounded copy of its Rust wallet crate. The exact
-changes are recorded in `APTA_PATCHES.md`: preserve the minted wallet address, improve
-HTTP errors, expose the auditor's persisted receipt response, and return the
-already-received FlowRegistry transaction results. Wallet parsing, signing, WIDL
-encoding, contract invocation, and network transport remain Weilliptic code.
+changes are recorded in `APTA_PATCHES.md`: improve HTTP errors, expose the auditor's
+persisted receipt response with the official wallet's organization identity, and return
+the already-received FlowRegistry transaction results. Wallet parsing, organization
+handling, signing, WIDL encoding, contract invocation, and network transport remain
+Weilliptic code.
 
 ## Data boundary
 
