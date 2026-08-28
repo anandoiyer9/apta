@@ -46,25 +46,25 @@ The complete Apta API path then ran the StepAgent, paused at
 resumed only after a human decision attachment. The pause persisted at block `3321340`,
 the human attachment at block `3321354`, and finalization at block `3321374`.
 
-## Remaining external blockers
+## Current external limitation and implemented alternative
 
-1. The designated account export at
-   `/Users/anandr/Downloads/Vistara-Wallets/Manu-EngineeringDirector-Vistara.wc` loads
-   correctly and contains the public organization metadata `vistara / engineering`, but
-   the restarted chain reports no organization membership for its public account
-   fingerprint `d9290afd2aee`.
-2. A live auditor smoke test reached the current `auditor::weil` applet but returned HTTP
-   417: `User not part of this organization`. No receipt was accepted or displayed.
-3. TCrypt does not resolve through Sentinel as `tcrypt`, `tcrypt::weil`, or
+The user completed Vistara enrollment for the designated account. A subsequent live Auditor
+smoke test passed and returned a platform receipt ID at storage location `131073`; the real
+receipt path is no longer blocked.
+
+TCrypt does not resolve through Sentinel as `tcrypt`, `tcrypt::weil`, or
    `TCrypt::weil`, and the official documentation publishes no TCrypt deployment artifact
    or provisioning procedure. The CLI smart-contract listing endpoint also times out in
    this generation, so the deployment handoff does not infer an address from inventory.
-4. Direct invocation of the retired TCrypt address from the prior platform generation,
+Direct invocation of the retired TCrypt address from the prior platform generation,
    `aaaaaa4vfhlzns5j45jheptzcedljf7ms77svqt7an3xovbks2rn3b5sii`, returns
    `No ContractMetadata Found`; it cannot be reused.
 
-These are platform identity/service prerequisites, not conditions Apta can safely work
-around. Local encryption or locally generated receipt identifiers are prohibited.
+Apta does not fabricate TCrypt or receipt identifiers. The implemented alternative is an
+explicitly labeled bank-controlled AES-256-GCM envelope with HKDF-SHA256 field keys, fresh
+nonces, route/purpose AAD, and recipient-boundary verification. Every ciphertext commitment
+is then bound into a real Weilliptic Auditor receipt. The key file remains outside the
+repository and must be mode `0600`.
 
 ## What the Weilliptic team needs to restore
 
@@ -148,7 +148,8 @@ export WEILLIPTIC_ACCOUNT_FILE=/Users/anandr/Downloads/Vistara-Wallets/Manu-Engi
 export WEILLIPTIC_WALLET_FORMAT=account_export
 export WEILLIPTIC_FLOW_REGISTRY_CONTRACT_ID=aaaaaa7mlyzggthb3qcbqpwf34b6idzsi75stiezfkq26nsyqtvpbpj3ui
 export WEILLIPTIC_STEP_AGENT_CONTRACT_ID=aaaaaa2d2dmrhohkngsi7fxwecbpiwmdflfants552ltuvuytnd3y7xaou
-export WEILLIPTIC_TCRYPT_CONTRACT_ID=<CURRENT_TCRYPT_ADDRESS>
+export APTA_HANDOFF_PROTECTION_MODE=secure_envelope
+export APTA_ENVELOPE_MASTER_KEY_FILE=/Users/anandr/Downloads/apta-secure-envelope.key
 ./scripts/demo-weilliptic-live.sh
 ```
 
@@ -161,13 +162,13 @@ APTA_PROOF_APPLICATION_ID=app_ops_055 node scripts/preflight-weilliptic-live.mjs
 The preflight must prove all of the following before recording a demo:
 
 - the auditor returns its own receipt ID and storage location;
-- every persisted agent handoff completes TCrypt mask/unmask round-trip verification;
+- every persisted agent handoff completes secure-envelope recipient-boundary verification;
 - every agent handoff receives a distinct finalized auditor receipt;
-- tokenized payloads, field transaction commitments, receipt IDs, and block/batch evidence
+- encrypted payloads, field cryptographic commitments, receipt IDs, and block/batch evidence
   survive a fresh PostgreSQL repository read;
 - the mortgage StepAgent pauses at human authority, FlowRegistry persists the context, and
   a human attachment resumes it;
-- `GET /api/weilliptic/status` reports receipts, TCrypt, and Cerebrum as live verified.
+- `GET /api/weilliptic/status` reports receipts, handoff protection, and Cerebrum as live verified while TCrypt remains separately labeled unavailable.
 
 Any failure leaves the UI in a visible unverified/pending state. It must not be edited out
 of the logs or replaced with a screenshot claiming live proof.

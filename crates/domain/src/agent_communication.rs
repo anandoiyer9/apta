@@ -61,6 +61,10 @@ pub struct CommunicationPayload {
     pub contains_restricted_fields: bool,
     pub envelope_id: Option<String>,
     pub protection_provider: String,
+    #[serde(default)]
+    pub protection_method: Option<String>,
+    #[serde(default)]
+    pub key_reference: Option<String>,
     pub protected_fields: Vec<String>,
     pub protected_payload_commitment_sha256: Option<String>,
     pub recipient_ref: String,
@@ -81,6 +85,16 @@ pub struct CommunicationProtectionEvidence {
     pub unmask_block_height: i64,
     pub unmask_batch_id: String,
     pub unmask_result_sha256: String,
+    #[serde(default)]
+    pub algorithm: Option<String>,
+    #[serde(default)]
+    pub key_id: Option<String>,
+    #[serde(default)]
+    pub nonce_sha256: Option<String>,
+    #[serde(default)]
+    pub aad_sha256: Option<String>,
+    #[serde(default)]
+    pub ciphertext_sha256: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

@@ -1,5 +1,6 @@
 use std::{
     collections::BTreeMap,
+    fs,
     path::PathBuf,
     sync::{
         Arc,
@@ -7,13 +8,22 @@ use std::{
     },
 };
 
+use aes_gcm::{
+    Aes256Gcm, KeyInit,
+    aead::{Aead, AeadCore, OsRng, Payload},
+};
 use apta_domain::{
     ExecutionReceipt, ReceiptProviderProof, ReceiptRequest, ReceiptSignature, Sha256Commitment,
     TimelineEvent, VerificationResult, VerificationStatus, canonical_json_bytes,
 };
 use apta_orchestrator::{ReceiptProvider, ReceiptProviderError};
 use async_trait::async_trait;
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
 use chrono::Utc;
+use hkdf::Hkdf;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -29,6 +39,8 @@ pub const WADK_PIN: &str = "d9783cc53fe41ecfd1685bb9dadd7f15684a5e94";
 pub const RECEIPT_METHOD: &str =
     "weil_wallet::WeilClient::execute(auditor.validate_and_persist_receipt)";
 pub const TCRYPT_METHOD: &str = "TCrypt::mask / TCrypt::unmask";
+pub const SECURE_ENVELOPE_METHOD: &str = "AES-256-GCM + HKDF-SHA256";
+pub const SECURE_ENVELOPE_PROVIDER: &str = "apta_secure_envelope";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -66,6 +78,7 @@ pub struct IntegrationStatus {
     pub tcrypt_contract_id: Option<String>,
     pub receipts: CapabilityStatus,
     pub cerebrum: CapabilityStatus,
+    pub handoff_protection: CapabilityStatus,
     pub tcrypt: CapabilityStatus,
     pub startup_error: Option<String>,
 }
@@ -78,7 +91,16 @@ struct LiveConfig {
     step_agent_contract_id: Option<String>,
     flow_registry_contract_id: Option<String>,
     tcrypt_contract_id: Option<String>,
+    handoff_protection_mode: HandoffProtectionMode,
+    envelope_master_key_path: Option<PathBuf>,
     namespace: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum HandoffProtectionMode {
+    Auto,
+    Tcrypt,
+    SecureEnvelope,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -110,6 +132,17 @@ impl LiveConfig {
             step_agent_contract_id: non_empty_env("WEILLIPTIC_STEP_AGENT_CONTRACT_ID"),
             flow_registry_contract_id: non_empty_env("WEILLIPTIC_FLOW_REGISTRY_CONTRACT_ID"),
             tcrypt_contract_id: non_empty_env("WEILLIPTIC_TCRYPT_CONTRACT_ID"),
+            handoff_protection_mode: match std::env::var("APTA_HANDOFF_PROTECTION_MODE")
+                .unwrap_or_else(|_| "auto".into())
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "tcrypt" => HandoffProtectionMode::Tcrypt,
+                "secure_envelope" | "envelope" => HandoffProtectionMode::SecureEnvelope,
+                _ => HandoffProtectionMode::Auto,
+            },
+            envelope_master_key_path: non_empty_env("APTA_ENVELOPE_MASTER_KEY_FILE")
+                .map(PathBuf::from),
             namespace: non_empty_env("WEILLIPTIC_CEREBRUM_NAMESPACE")
                 .unwrap_or_else(|| "apta-mortgage".into()),
         })
@@ -173,12 +206,19 @@ impl WeillipticRuntime {
             .live
             .as_ref()
             .is_some_and(|live| live.cerebrum_verified.load(Ordering::Relaxed));
-        let tcrypt_configured = self.live.as_ref().is_some_and(|live| live.tcrypt.is_some());
-        let tcrypt_verified = self
+        let protection_provider = self
             .live
             .as_ref()
-            .is_some_and(|live| live.tcrypt_verified.load(Ordering::Relaxed));
-        let mode = if receipts_verified && cerebrum_verified && tcrypt_verified {
+            .and_then(|live| live.handoff_protector.as_ref())
+            .map(HandoffProtector::provider);
+        let handoff_protection_configured = protection_provider.is_some();
+        let handoff_protection_verified = self
+            .live
+            .as_ref()
+            .is_some_and(|live| live.handoff_protection_verified.load(Ordering::Relaxed));
+        let tcrypt_configured = protection_provider == Some("tcrypt");
+        let tcrypt_verified = tcrypt_configured && handoff_protection_verified;
+        let mode = if receipts_verified && cerebrum_verified && handoff_protection_verified {
             IntegrationMode::AllLiveVerified
         } else if receipts_configured || cerebrum_configured {
             IntegrationMode::PartiallyConfigured
@@ -241,9 +281,42 @@ impl WeillipticRuntime {
                         .into()
                 },
             },
+            handoff_protection: CapabilityStatus {
+                state: if handoff_protection_configured {
+                    CapabilityState::Configured
+                } else {
+                    CapabilityState::NotConfigured
+                },
+                live_verified: handoff_protection_verified,
+                implementation: self
+                    .live
+                    .as_ref()
+                    .and_then(|live| live.handoff_protector.as_ref())
+                    .map(HandoffProtector::method)
+                    .unwrap_or("not configured")
+                    .into(),
+                detail: match (protection_provider, handoff_protection_verified) {
+                    (Some("tcrypt"), true) =>
+                        "A live TCrypt mask/unmask round trip succeeded through the deployed applet."
+                            .into(),
+                    (Some("tcrypt"), false) =>
+                        "The TCrypt client is configured; no handoff has completed in this API process."
+                            .into(),
+                    (Some(SECURE_ENVELOPE_PROVIDER), true) =>
+                        "A bank-controlled AES-256-GCM envelope completed an encrypt/decrypt boundary check; its ciphertext commitment can be bound to a Weilliptic receipt."
+                            .into(),
+                    (Some(SECURE_ENVELOPE_PROVIDER), false) =>
+                        "The bank-controlled secure-envelope key is loaded; no handoff has completed in this API process."
+                            .into(),
+                    _ => "Configure TCrypt or set APTA_HANDOFF_PROTECTION_MODE=secure_envelope and APTA_ENVELOPE_MASTER_KEY_FILE."
+                        .into(),
+                },
+            },
             tcrypt: CapabilityStatus {
                 state: if tcrypt_configured {
                     CapabilityState::Configured
+                } else if protection_provider == Some(SECURE_ENVELOPE_PROVIDER) {
+                    CapabilityState::Blocked
                 } else {
                     CapabilityState::NotConfigured
                 },
@@ -254,6 +327,9 @@ impl WeillipticRuntime {
                         .into()
                 } else if tcrypt_configured {
                     "The published TCrypt WIDL is bound; no mask/unmask handoff has completed in this API process."
+                        .into()
+                } else if protection_provider == Some(SECURE_ENVELOPE_PROVIDER) {
+                    "TCrypt is unavailable on this pod. Apta is using a separately identified bank-controlled secure envelope; this is not represented as TCrypt."
                         .into()
                 } else {
                     "Set WEILLIPTIC_TCRYPT_CONTRACT_ID to the deployed TCrypt applet whose published WIDL exposes mask and unmask."
@@ -306,8 +382,8 @@ impl WeillipticRuntime {
 
     pub async fn protect_handoff(
         &self,
-        input: TcryptHandoffInput,
-    ) -> Result<TcryptProtectedHandoff, LiveError> {
+        input: HandoffProtectionInput,
+    ) -> Result<ProtectedHandoff, LiveError> {
         self.live()?.protect_handoff(input).await
     }
 
@@ -356,12 +432,12 @@ struct LiveWeilliptic {
     wallet_address: String,
     audit_verified: AtomicBool,
     cerebrum_verified: AtomicBool,
-    tcrypt_verified: AtomicBool,
+    handoff_protection_verified: AtomicBool,
     step_agent_contract_id: Option<String>,
     flow_registry_contract_id: Option<String>,
     tcrypt_contract_id: Option<String>,
     cerebrum: Option<CerebrumClient>,
-    tcrypt: Option<TcryptClient>,
+    handoff_protector: Option<HandoffProtector>,
 }
 
 impl LiveWeilliptic {
@@ -417,18 +493,44 @@ impl LiveWeilliptic {
                     })
             })
             .transpose()?;
+        let secure_envelope = config
+            .envelope_master_key_path
+            .as_deref()
+            .map(SecureEnvelopeClient::from_key_file)
+            .transpose()?;
+        let handoff_protector = match config.handoff_protection_mode {
+            HandoffProtectionMode::Tcrypt => Some(HandoffProtector::Tcrypt(tcrypt.ok_or_else(
+                || {
+                    LiveError::Configuration(
+                        "APTA_HANDOFF_PROTECTION_MODE=tcrypt requires WEILLIPTIC_TCRYPT_CONTRACT_ID"
+                            .into(),
+                    )
+                },
+            )?)),
+            HandoffProtectionMode::SecureEnvelope => Some(HandoffProtector::SecureEnvelope(
+                secure_envelope.ok_or_else(|| {
+                    LiveError::Configuration(
+                        "APTA_HANDOFF_PROTECTION_MODE=secure_envelope requires APTA_ENVELOPE_MASTER_KEY_FILE"
+                            .into(),
+                    )
+                })?,
+            )),
+            HandoffProtectionMode::Auto => tcrypt
+                .map(HandoffProtector::Tcrypt)
+                .or_else(|| secure_envelope.map(HandoffProtector::SecureEnvelope)),
+        };
         Ok(Self {
             client,
             audit_contract,
             wallet_address,
             audit_verified: AtomicBool::new(false),
             cerebrum_verified: AtomicBool::new(false),
-            tcrypt_verified: AtomicBool::new(false),
+            handoff_protection_verified: AtomicBool::new(false),
             step_agent_contract_id,
             flow_registry_contract_id,
             tcrypt_contract_id,
             cerebrum,
-            tcrypt,
+            handoff_protector,
         })
     }
 
@@ -497,13 +599,16 @@ impl LiveWeilliptic {
 
     async fn protect_handoff(
         &self,
-        input: TcryptHandoffInput,
-    ) -> Result<TcryptProtectedHandoff, LiveError> {
-        let client = self.tcrypt.as_ref().ok_or_else(|| {
-            LiveError::NotConfigured("WEILLIPTIC_TCRYPT_CONTRACT_ID is required".into())
+        input: HandoffProtectionInput,
+    ) -> Result<ProtectedHandoff, LiveError> {
+        let protector = self.handoff_protector.as_ref().ok_or_else(|| {
+            LiveError::NotConfigured(
+                "configure TCrypt or a bank-controlled secure-envelope key".into(),
+            )
         })?;
-        let protected = client.protect(input).await?;
-        self.tcrypt_verified.store(true, Ordering::Relaxed);
+        let protected = protector.protect(input).await?;
+        self.handoff_protection_verified
+            .store(true, Ordering::Relaxed);
         Ok(protected)
     }
 }
@@ -523,15 +628,40 @@ fn load_wallet(config: &LiveConfig) -> Result<Wallet, LiveError> {
     result.map_err(|error| LiveError::Wallet(format!("wallet could not be loaded: {error}")))
 }
 
+enum HandoffProtector {
+    Tcrypt(TcryptClient),
+    SecureEnvelope(SecureEnvelopeClient),
+}
+
+impl HandoffProtector {
+    fn provider(&self) -> &'static str {
+        match self {
+            Self::Tcrypt(_) => "tcrypt",
+            Self::SecureEnvelope(_) => SECURE_ENVELOPE_PROVIDER,
+        }
+    }
+
+    fn method(&self) -> &'static str {
+        match self {
+            Self::Tcrypt(_) => TCRYPT_METHOD,
+            Self::SecureEnvelope(_) => SECURE_ENVELOPE_METHOD,
+        }
+    }
+
+    async fn protect(&self, input: HandoffProtectionInput) -> Result<ProtectedHandoff, LiveError> {
+        match self {
+            Self::Tcrypt(client) => client.protect(input).await,
+            Self::SecureEnvelope(client) => client.protect(input),
+        }
+    }
+}
+
 struct TcryptClient {
     contract: weil_wallet::WeilContractClient,
 }
 
 impl TcryptClient {
-    async fn protect(
-        &self,
-        input: TcryptHandoffInput,
-    ) -> Result<TcryptProtectedHandoff, LiveError> {
+    async fn protect(&self, input: HandoffProtectionInput) -> Result<ProtectedHandoff, LiveError> {
         let plaintext = serde_json::to_string(&input.payload)?;
         let plaintext_sha256 = sha256_hex(plaintext.as_bytes());
         let mut protected_object = input.payload.as_object().cloned().ok_or_else(|| {
@@ -591,22 +721,27 @@ impl TcryptClient {
                 field_name.clone(),
                 Value::String(token.tokenized_string.clone()),
             );
-            field_protections.push(TcryptFieldProtection {
+            field_protections.push(FieldProtection {
                 field: field_name.clone(),
-                tokenized_value: token.tokenized_string,
+                protected_value: token.tokenized_string,
                 reference_commitment: sha256_hex(
                     format!("{}:{}:{}", token.cipher_key, token.persist_id, token.path).as_bytes(),
                 ),
-                location,
+                location: Some(location),
                 roundtrip_verified,
-                mask_chain: ChainExecution::from_result(&mask_result),
-                unmask_chain: ChainExecution::from_result(&unmask_result),
+                algorithm: "TCrypt mask/unmask".into(),
+                key_id: None,
+                nonce_sha256: None,
+                aad_sha256: None,
+                ciphertext_sha256: None,
+                mask_chain: Some(ChainExecution::from_result(&mask_result)),
+                unmask_chain: Some(ChainExecution::from_result(&unmask_result)),
             });
         }
 
         let protected_json = serde_json::to_string(&Value::Object(protected_object))?;
 
-        Ok(TcryptProtectedHandoff {
+        Ok(ProtectedHandoff {
             sequence: input.sequence,
             from_agent: input.from_agent,
             to_agent: input.to_agent,
@@ -618,8 +753,193 @@ impl TcryptClient {
             field_protections,
             roundtrip_verified: true,
             method: TCRYPT_METHOD.into(),
+            provider: "tcrypt".into(),
+            algorithm: "TCrypt mask/unmask".into(),
+            key_id: None,
         })
     }
+}
+
+struct SecureEnvelopeClient {
+    master_key: [u8; 32],
+    key_id: String,
+}
+
+impl SecureEnvelopeClient {
+    fn from_key_file(path: &std::path::Path) -> Result<Self, LiveError> {
+        let metadata = fs::metadata(path).map_err(|error| {
+            LiveError::Configuration(format!(
+                "APTA_ENVELOPE_MASTER_KEY_FILE is not readable: {error}"
+            ))
+        })?;
+        if !metadata.is_file() {
+            return Err(LiveError::Configuration(
+                "APTA_ENVELOPE_MASTER_KEY_FILE must reference a regular file".into(),
+            ));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if metadata.permissions().mode() & 0o077 != 0 {
+                return Err(LiveError::Configuration(
+                    "APTA_ENVELOPE_MASTER_KEY_FILE must not be accessible by group or other users (use mode 0600)"
+                        .into(),
+                ));
+            }
+        }
+        let material = fs::read(path).map_err(|error| {
+            LiveError::Configuration(format!(
+                "APTA_ENVELOPE_MASTER_KEY_FILE could not be read: {error}"
+            ))
+        })?;
+        let master_key = decode_master_key(&material)?;
+        let fingerprint = sha256_hex(&master_key);
+        Ok(Self {
+            master_key,
+            key_id: format!("apta-kek-{}", &fingerprint[..16]),
+        })
+    }
+
+    fn protect(&self, input: HandoffProtectionInput) -> Result<ProtectedHandoff, LiveError> {
+        let plaintext = serde_json::to_string(&input.payload)?;
+        let plaintext_sha256 = sha256_hex(plaintext.as_bytes());
+        let mut protected_object = input.payload.as_object().cloned().ok_or_else(|| {
+            LiveError::ContractResult(
+                "secure-envelope handoff payload must be a JSON object".into(),
+            )
+        })?;
+        let route_context = format!(
+            "{}|{}|{}|{}",
+            input.sequence, input.from_agent, input.to_agent, input.purpose
+        );
+        let salt = Sha256::digest(route_context.as_bytes());
+        let hkdf = Hkdf::<Sha256>::new(Some(&salt), &self.master_key);
+        let mut field_protections = Vec::with_capacity(input.protected_fields.len());
+
+        for field_name in &input.protected_fields {
+            let value = protected_object.get(field_name).ok_or_else(|| {
+                LiveError::ContractResult(format!(
+                    "secure-envelope protected field '{field_name}' is absent from the handoff"
+                ))
+            })?;
+            let field_plaintext = match value {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            let aad = format!("apta-handoff-envelope-v1|{route_context}|{field_name}");
+            let mut field_key = [0_u8; 32];
+            hkdf.expand(
+                format!("apta-field-key-v1|{field_name}").as_bytes(),
+                &mut field_key,
+            )
+            .map_err(|_| {
+                LiveError::Configuration("secure-envelope key derivation failed".into())
+            })?;
+            let cipher = Aes256Gcm::new_from_slice(&field_key).map_err(|_| {
+                LiveError::Configuration("secure-envelope key initialization failed".into())
+            })?;
+            let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+            let ciphertext = cipher
+                .encrypt(
+                    &nonce,
+                    Payload {
+                        msg: field_plaintext.as_bytes(),
+                        aad: aad.as_bytes(),
+                    },
+                )
+                .map_err(|_| {
+                    LiveError::ContractResult("secure-envelope encryption failed".into())
+                })?;
+            let recovered = cipher
+                .decrypt(
+                    &nonce,
+                    Payload {
+                        msg: &ciphertext,
+                        aad: aad.as_bytes(),
+                    },
+                )
+                .map_err(|_| {
+                    LiveError::ContractResult(
+                        "secure-envelope recipient boundary verification failed".into(),
+                    )
+                })?;
+            let roundtrip_verified = recovered == field_plaintext.as_bytes();
+            if !roundtrip_verified {
+                return Err(LiveError::ContractResult(format!(
+                    "secure-envelope round trip failed for protected field '{field_name}'"
+                )));
+            }
+
+            let nonce_b64 = URL_SAFE_NO_PAD.encode(nonce.as_slice());
+            let ciphertext_b64 = URL_SAFE_NO_PAD.encode(&ciphertext);
+            let protected_value = format!(
+                "apta-envelope:v1:{}:{nonce_b64}:{ciphertext_b64}",
+                self.key_id
+            );
+            protected_object.insert(field_name.clone(), Value::String(protected_value.clone()));
+            field_protections.push(FieldProtection {
+                field: field_name.clone(),
+                protected_value: protected_value.clone(),
+                reference_commitment: sha256_hex(protected_value.as_bytes()),
+                location: None,
+                roundtrip_verified,
+                algorithm: SECURE_ENVELOPE_METHOD.into(),
+                key_id: Some(self.key_id.clone()),
+                nonce_sha256: Some(sha256_hex(nonce.as_slice())),
+                aad_sha256: Some(sha256_hex(aad.as_bytes())),
+                ciphertext_sha256: Some(sha256_hex(&ciphertext)),
+                mask_chain: None,
+                unmask_chain: None,
+            });
+        }
+
+        let protected_json = serde_json::to_string(&Value::Object(protected_object))?;
+        Ok(ProtectedHandoff {
+            sequence: input.sequence,
+            from_agent: input.from_agent,
+            to_agent: input.to_agent,
+            purpose: input.purpose,
+            protected_fields: input.protected_fields,
+            plaintext_sha256,
+            protected_sha256: sha256_hex(protected_json.as_bytes()),
+            protected_json,
+            field_protections,
+            roundtrip_verified: true,
+            method: SECURE_ENVELOPE_METHOD.into(),
+            provider: SECURE_ENVELOPE_PROVIDER.into(),
+            algorithm: SECURE_ENVELOPE_METHOD.into(),
+            key_id: Some(self.key_id.clone()),
+        })
+    }
+}
+
+fn decode_master_key(material: &[u8]) -> Result<[u8; 32], LiveError> {
+    if material.len() == 32 {
+        return material.try_into().map_err(|_| {
+            LiveError::Configuration("secure-envelope master key must be 32 bytes".into())
+        });
+    }
+    let encoded = std::str::from_utf8(material).map(str::trim).map_err(|_| {
+        LiveError::Configuration(
+            "secure-envelope master key must be raw 32-byte, hex, or base64 data".into(),
+        )
+    })?;
+    let decoded = if encoded.len() == 64 && encoded.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        (0..32)
+            .map(|index| u8::from_str_radix(&encoded[index * 2..index * 2 + 2], 16))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| LiveError::Configuration("invalid hexadecimal master key".into()))?
+    } else {
+        STANDARD
+            .decode(encoded)
+            .or_else(|_| URL_SAFE_NO_PAD.decode(encoded))
+            .map_err(|_| LiveError::Configuration("invalid base64 master key".into()))?
+    };
+    decoded.try_into().map_err(|_| {
+        LiveError::Configuration(
+            "secure-envelope master key must decode to exactly 32 bytes".into(),
+        )
+    })
 }
 
 #[derive(Deserialize)]
@@ -650,7 +970,7 @@ struct CerebrumClient {
 }
 
 #[derive(Clone, Debug)]
-pub struct TcryptHandoffInput {
+pub struct HandoffProtectionInput {
     pub sequence: u32,
     pub from_agent: String,
     pub to_agent: String,
@@ -660,7 +980,7 @@ pub struct TcryptHandoffInput {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct TcryptProtectedHandoff {
+pub struct ProtectedHandoff {
     pub sequence: u32,
     pub from_agent: String,
     pub to_agent: String,
@@ -669,20 +989,28 @@ pub struct TcryptProtectedHandoff {
     pub plaintext_sha256: String,
     pub protected_sha256: String,
     pub protected_json: String,
-    pub field_protections: Vec<TcryptFieldProtection>,
+    pub field_protections: Vec<FieldProtection>,
     pub roundtrip_verified: bool,
     pub method: String,
+    pub provider: String,
+    pub algorithm: String,
+    pub key_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct TcryptFieldProtection {
+pub struct FieldProtection {
     pub field: String,
-    pub tokenized_value: String,
+    pub protected_value: String,
     pub reference_commitment: String,
-    pub location: u32,
+    pub location: Option<u32>,
     pub roundtrip_verified: bool,
-    pub mask_chain: ChainExecution,
-    pub unmask_chain: ChainExecution,
+    pub algorithm: String,
+    pub key_id: Option<String>,
+    pub nonce_sha256: Option<String>,
+    pub aad_sha256: Option<String>,
+    pub ciphertext_sha256: Option<String>,
+    pub mask_chain: Option<ChainExecution>,
+    pub unmask_chain: Option<ChainExecution>,
 }
 
 impl CerebrumClient {
@@ -1573,6 +1901,63 @@ mod tests {
         assert!(serialized.contains("prior-receipt"));
     }
 
+    #[test]
+    fn secure_envelope_encrypts_fields_and_emits_commitment_evidence() {
+        let master_key = [7_u8; 32];
+        let client = SecureEnvelopeClient {
+            key_id: format!("apta-kek-{}", &sha256_hex(&master_key)[..16]),
+            master_key,
+        };
+        let input = HandoffProtectionInput {
+            sequence: 4,
+            from_agent: "credit-agent".into(),
+            to_agent: "underwriting-agent".into(),
+            purpose: "eligibility.evaluate".into(),
+            protected_fields: vec!["applicant".into(), "ssn".into(), "fico".into()],
+            payload: json!({
+                "applicant": "Avery Synthetic",
+                "ssn": "561-24-7788",
+                "fico": 742,
+            }),
+        };
+
+        let first = client.protect(input.clone()).expect("first envelope");
+        let second = client.protect(input).expect("second envelope");
+
+        assert_eq!(first.provider, SECURE_ENVELOPE_PROVIDER);
+        assert_eq!(first.algorithm, SECURE_ENVELOPE_METHOD);
+        assert!(first.roundtrip_verified);
+        assert!(!first.protected_json.contains("Avery Synthetic"));
+        assert!(!first.protected_json.contains("561-24-7788"));
+        assert_ne!(first.protected_json, second.protected_json);
+        assert!(first.field_protections.iter().all(|field| {
+            field.roundtrip_verified
+                && field.location.is_none()
+                && field.mask_chain.is_none()
+                && field.unmask_chain.is_none()
+                && field.key_id.as_deref() == first.key_id.as_deref()
+                && field
+                    .nonce_sha256
+                    .as_ref()
+                    .is_some_and(|hash| hash.len() == 64)
+                && field
+                    .aad_sha256
+                    .as_ref()
+                    .is_some_and(|hash| hash.len() == 64)
+                && field
+                    .ciphertext_sha256
+                    .as_ref()
+                    .is_some_and(|hash| hash.len() == 64)
+        }));
+    }
+
+    #[test]
+    fn secure_envelope_key_parser_accepts_only_256_bit_material() {
+        assert_eq!(decode_master_key(&[3_u8; 32]).unwrap(), [3_u8; 32]);
+        assert!(decode_master_key(b"short-key").is_err());
+        assert!(decode_master_key(STANDARD.encode([9_u8; 32]).as_bytes()).is_ok());
+    }
+
     #[tokio::test]
     #[ignore = "persists a real receipt with the WeilChain auditor; opt in with WEILLIPTIC_LIVE_TEST=1"]
     async fn live_audit_smoke() {
@@ -1629,7 +2014,7 @@ mod tests {
         );
         let runtime = WeillipticRuntime::from_environment();
         let protected = runtime
-            .protect_handoff(TcryptHandoffInput {
+            .protect_handoff(HandoffProtectionInput {
                 sequence: 1,
                 from_agent: "credit-agent".into(),
                 to_agent: "underwriting-agent".into(),

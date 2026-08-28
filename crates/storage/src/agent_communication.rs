@@ -136,6 +136,8 @@ impl AgentCommunicationRepository for MemoryCaseRepository {
                             contains_restricted_fields: true,
                             envelope_id: None,
                             protection_provider: "none".into(),
+                            protection_method: None,
+                            key_reference: None,
                             protected_fields: vec![],
                             protected_payload_commitment_sha256: None,
                             recipient_ref: to_code.into(),
@@ -244,7 +246,9 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
 
         let rows = sqlx::query(
             "SELECT h.handoff_id, h.sequence_number, h.purpose, h.transport, \
-                    CASE WHEN ph.protection_provider = 'tcrypt' THEN 'tokenized' ELSE h.payload_mode END AS projected_payload_mode, \
+                    CASE WHEN ph.protection_provider = 'tcrypt' THEN 'tokenized' \
+                         WHEN ph.protection_provider = 'apta_secure_envelope' THEN 'encrypted_envelope' \
+                         ELSE h.payload_mode END AS projected_payload_mode, \
                     coalesce(ph.protected_payload_safe_view, h.payload_safe_view) AS projected_payload_safe_view, h.payload_sha256, \
                     h.contains_restricted_fields, h.tcrypt_envelope_id, h.sent_at, \
                     h.acknowledged_at, \
@@ -254,7 +258,7 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
                     recipient.agent_code AS to_code, recipient.display_name AS to_name, \
                     recipient.responsibility AS to_responsibility, \
                     recipient.implementation_kind AS to_implementation_kind, \
-                    ph.envelope_id, ph.protection_provider, ph.protected_fields, \
+                    ph.envelope_id, ph.protection_provider, ph.protection_method, ph.key_reference, ph.protected_fields, \
                     ph.protected_payload_commitment_sha256, ph.recipient_ref, \
                     ph.roundtrip_verified, ph.platform_contract_id, \
                     evidence.execution_record_id, evidence.event_type, evidence.actor_ref, \
@@ -263,12 +267,21 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
                     evidence.previous_record_sha256, evidence.external_receipt_id, \
                     evidence.receipt_location, evidence.signature_algorithm, evidence.block_height, evidence.batch_id, \
                     coalesce((SELECT jsonb_agg(jsonb_build_object( \
+                        'field', fp.field_name, 'reference_commitment', fp.reference_commitment_sha256, \
+                        'location', 0, 'roundtrip_verified', fp.roundtrip_verified, \
+                        'mask_block_height', 0, 'mask_batch_id', '', 'mask_result_sha256', '', \
+                        'unmask_block_height', 0, 'unmask_batch_id', '', 'unmask_result_sha256', '', \
+                        'algorithm', fp.algorithm, 'key_id', fp.key_id, 'nonce_sha256', fp.nonce_sha256, \
+                        'aad_sha256', fp.aad_sha256, 'ciphertext_sha256', fp.ciphertext_sha256) ORDER BY fp.field_name) \
+                        FROM apta_evidence.handoff_field_protections fp WHERE fp.handoff_id = h.handoff_id), \
+                    (SELECT jsonb_agg(jsonb_build_object( \
                         'field', tx.field_name, 'reference_commitment', tx.reference_commitment_sha256, \
                         'location', tx.location, 'roundtrip_verified', tx.roundtrip_verified, \
                         'mask_block_height', tx.mask_block_height, 'mask_batch_id', tx.mask_batch_id, \
                         'mask_result_sha256', tx.mask_result_sha256, \
                         'unmask_block_height', tx.unmask_block_height, 'unmask_batch_id', tx.unmask_batch_id, \
-                        'unmask_result_sha256', tx.unmask_result_sha256) ORDER BY tx.field_name) \
+                        'unmask_result_sha256', tx.unmask_result_sha256, \
+                        'algorithm', 'TCrypt mask/unmask') ORDER BY tx.field_name) \
                         FROM apta_evidence.tcrypt_field_transactions tx WHERE tx.handoff_id = h.handoff_id), '[]'::jsonb) AS protection_evidence \
              FROM apta_agent.agent_handoffs h \
              JOIN apta_agent.agent_definitions sender ON sender.agent_code = h.from_agent_code \
@@ -313,7 +326,7 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
                 },
                 handoff_relation: "apta_agent.agent_handoffs".into(),
                 protection_relation: if weilliptic_proven {
-                    "apta_evidence.protected_handoffs + apta_evidence.tcrypt_field_transactions"
+                    "apta_evidence.protected_handoffs + apta_evidence.handoff_field_protections"
                         .into()
                 } else {
                     "apta_evidence.protected_handoffs".into()
@@ -365,7 +378,7 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
                 .as_deref()
                 .ok_or_else(|| {
                     StorageError::AgentCommunicationIntegrity(format!(
-                        "handoff {} is missing its Apta TCrypt envelope record identifier",
+                        "handoff {} is missing its protected-envelope record identifier",
                         communication.handoff_id
                     ))
                 })?;
@@ -393,12 +406,13 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
 
             sqlx::query(
                 "INSERT INTO apta_evidence.protected_handoffs \
-                    (envelope_id, handoff_id, protection_provider, protected_fields, plaintext_commitment_sha256, \
+                    (envelope_id, handoff_id, protection_provider, protection_method, key_reference, protected_fields, plaintext_commitment_sha256, \
                      protected_payload_commitment_sha256, recipient_ref, roundtrip_verified, platform_contract_id, \
                      protected_payload_safe_view, created_at) \
-                 VALUES ($1,$2,'tcrypt',$3,$4,$5,$6,TRUE,$7,$8,$9) \
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE,$10,$11,$12) \
                  ON CONFLICT (handoff_id) DO UPDATE SET \
                     envelope_id = EXCLUDED.envelope_id, protection_provider = EXCLUDED.protection_provider, \
+                    protection_method = EXCLUDED.protection_method, key_reference = EXCLUDED.key_reference, \
                     protected_fields = EXCLUDED.protected_fields, plaintext_commitment_sha256 = EXCLUDED.plaintext_commitment_sha256, \
                     protected_payload_commitment_sha256 = EXCLUDED.protected_payload_commitment_sha256, \
                     recipient_ref = EXCLUDED.recipient_ref, roundtrip_verified = EXCLUDED.roundtrip_verified, \
@@ -407,6 +421,9 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
             )
             .bind(envelope_id)
             .bind(&communication.handoff_id)
+            .bind(&communication.payload.protection_provider)
+            .bind(&communication.payload.protection_method)
+            .bind(&communication.payload.key_reference)
             .bind(protected_fields)
             .bind(&communication.payload.payload_commitment_sha256)
             .bind(protected_payload_commitment)
@@ -418,12 +435,52 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
             .await?;
 
             sqlx::query(
+                "DELETE FROM apta_evidence.handoff_field_protections WHERE handoff_id = $1",
+            )
+            .bind(&communication.handoff_id)
+            .execute(&mut *transaction)
+            .await?;
+
+            sqlx::query(
                 "DELETE FROM apta_evidence.tcrypt_field_transactions WHERE handoff_id = $1",
             )
             .bind(&communication.handoff_id)
             .execute(&mut *transaction)
             .await?;
             for field in &communication.payload.protection_evidence {
+                sqlx::query(
+                    "INSERT INTO apta_evidence.handoff_field_protections \
+                        (handoff_id, field_name, protection_provider, algorithm, key_id, \
+                         reference_commitment_sha256, nonce_sha256, aad_sha256, ciphertext_sha256, \
+                         roundtrip_verified, provider_evidence, created_at) \
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                )
+                .bind(&communication.handoff_id)
+                .bind(&field.field)
+                .bind(&communication.payload.protection_provider)
+                .bind(field.algorithm.as_deref().unwrap_or("TCrypt mask/unmask"))
+                .bind(&field.key_id)
+                .bind(&field.reference_commitment)
+                .bind(&field.nonce_sha256)
+                .bind(&field.aad_sha256)
+                .bind(&field.ciphertext_sha256)
+                .bind(field.roundtrip_verified)
+                .bind(json!({
+                    "location": field.location,
+                    "mask_block_height": field.mask_block_height,
+                    "mask_batch_id": field.mask_batch_id,
+                    "mask_result_sha256": field.mask_result_sha256,
+                    "unmask_block_height": field.unmask_block_height,
+                    "unmask_batch_id": field.unmask_batch_id,
+                    "unmask_result_sha256": field.unmask_result_sha256,
+                }))
+                .bind(created_at)
+                .execute(&mut *transaction)
+                .await?;
+
+                if communication.payload.protection_provider != "tcrypt" {
+                    continue;
+                }
                 sqlx::query(
                     "INSERT INTO apta_evidence.tcrypt_field_transactions \
                         (handoff_id, field_name, reference_commitment_sha256, location, roundtrip_verified, \
@@ -450,7 +507,10 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
             let safe_payload = json!({
                 "handoff_id": communication.handoff_id,
                 "purpose": communication.purpose,
-                "payload_mode": "tokenized",
+                "payload_mode": communication.payload.mode,
+                "protection_provider": communication.payload.protection_provider,
+                "protection_method": communication.payload.protection_method,
+                "key_reference": communication.payload.key_reference,
                 "protected_payload_commitment_sha256": protected_payload_commitment,
             });
             sqlx::query(
@@ -508,8 +568,10 @@ fn validate_proven_ledger(ledger: &AgentCommunicationLedger) -> Result<(), Stora
         ));
     }
     for communication in &ledger.communications {
-        if communication.payload.protection_provider != "tcrypt"
-            || communication.payload.roundtrip_verified != Some(true)
+        if !matches!(
+            communication.payload.protection_provider.as_str(),
+            "tcrypt" | "apta_secure_envelope"
+        ) || communication.payload.roundtrip_verified != Some(true)
             || communication.payload.protection_evidence.is_empty()
             || communication
                 .payload
@@ -523,7 +585,7 @@ fn validate_proven_ledger(ledger: &AgentCommunicationLedger) -> Result<(), Stora
                 .contains("persisted")
         {
             return Err(StorageError::AgentCommunicationIntegrity(format!(
-                "handoff {} does not contain finalized TCrypt and auditor evidence",
+                "handoff {} does not contain finalized handoff-protection and Weilliptic auditor evidence",
                 communication.handoff_id
             )));
         }
@@ -581,6 +643,8 @@ fn row_to_communication(row: sqlx::postgres::PgRow) -> Result<AgentCommunication
             protection_provider: row
                 .try_get::<Option<String>, _>("protection_provider")?
                 .unwrap_or_else(|| "none".into()),
+            protection_method: row.try_get("protection_method")?,
+            key_reference: row.try_get("key_reference")?,
             protected_fields: row
                 .try_get::<Option<Value>, _>("protected_fields")?
                 .and_then(|value| serde_json::from_value(value).ok())
@@ -682,6 +746,11 @@ mod tests {
                 unmask_block_height: 102,
                 unmask_batch_id: "batch-unmask".into(),
                 unmask_result_sha256: "4".repeat(64),
+                algorithm: Some("TCrypt mask/unmask".into()),
+                key_id: None,
+                nonce_sha256: None,
+                aad_sha256: None,
+                ciphertext_sha256: None,
             }];
             communication.evidence.external_receipt_id = Some(format!(
                 "auditor-test-receipt-{}",
@@ -743,6 +812,11 @@ mod tests {
                 unmask_block_height: i64::from(2_000 + sequence),
                 unmask_batch_id: format!("unmask-batch-{sequence}"),
                 unmask_result_sha256: format!("{:064x}", sequence + 300),
+                algorithm: Some("TCrypt mask/unmask".into()),
+                key_id: None,
+                nonce_sha256: None,
+                aad_sha256: None,
+                ciphertext_sha256: None,
             }];
             communication.evidence.record_id = format!("test-weilliptic-record-{sequence}");
             communication.evidence.event_type = "agent.handoff.protected".into();

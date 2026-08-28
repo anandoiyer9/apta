@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 const base = process.env.APTA_WEILLIPTIC_API_BASE ?? "http://127.0.0.1:8311";
 const applicationId = process.env.APTA_DEMO_APPLICATION_ID ?? "app_demo_001";
 const proofApplicationId = process.env.APTA_PROOF_APPLICATION_ID ?? "app_ops_055";
+const expectedProtectionProvider = process.env.APTA_EXPECTED_HANDOFF_PROVIDER ?? "apta_secure_envelope";
 
 function requireGate(condition, message) {
   if (!condition) throw new Error(`PREFLIGHT FAILED: ${message}`);
@@ -25,7 +26,7 @@ async function json(path, init) {
 const statusBefore = await json("/api/weilliptic/status");
 requireGate(statusBefore.sandbox_fallback === false, "sandbox fallback must be disabled");
 requireGate(statusBefore.receipts.configured === true, "Weilliptic receipt provider is not configured");
-requireGate(statusBefore.runtime.tcrypt.state === "configured", "TCrypt is not configured");
+requireGate(statusBefore.runtime.handoff_protection.state === "configured", "handoff protection is not configured");
 requireGate(statusBefore.runtime.cerebrum.state === "configured", "Cerebrum is not configured");
 
 const workflow = await json(`/api/applications/${applicationId}/run`, { method: "POST" });
@@ -57,10 +58,15 @@ const expectedProtectedFields = ledgerBefore.communications.reduce(
 requireGate(provenLedger.execution_mode === "weilliptic", "protected ledger did not enter Weilliptic execution mode");
 requireGate(handoffs.length === ledgerBefore.communications.length, "protected ledger changed the recorded handoff count");
 requireGate(fieldProofs.length === expectedProtectedFields, `expected ${expectedProtectedFields} protected fields, got ${fieldProofs.length}`);
-requireGate(handoffs.every((handoff) => handoff.payload.protection_provider === "tcrypt" && handoff.payload.roundtrip_verified), "a TCrypt handoff failed round-trip verification");
-requireGate(fieldProofs.every((field) => field.roundtrip_verified), "a TCrypt field failed round-trip verification");
-requireGate(fieldProofs.every((field) => field.mask_result_sha256?.length === 64 && field.unmask_result_sha256?.length === 64), "a TCrypt transaction result lacks its commitment");
-requireGate(handoffs.every((handoff) => handoff.evidence.external_receipt_id && handoff.evidence.verification_status === "platform_finalized"), "an agent handoff lacks its persisted auditor receipt");
+requireGate(handoffs.every((handoff) => handoff.payload.protection_provider === expectedProtectionProvider && handoff.payload.roundtrip_verified), "a handoff failed provider or recipient-boundary verification");
+requireGate(fieldProofs.every((field) => field.roundtrip_verified), "a protected field failed recipient-boundary verification");
+if (expectedProtectionProvider === "apta_secure_envelope") {
+  requireGate(handoffs.every((handoff) => handoff.payload.mode === "encrypted_envelope" && handoff.payload.protection_method === "AES-256-GCM + HKDF-SHA256"), "a secure-envelope handoff lacks the expected algorithm metadata");
+  requireGate(fieldProofs.every((field) => field.key_id && field.nonce_sha256?.length === 64 && field.aad_sha256?.length === 64 && field.ciphertext_sha256?.length === 64), "a secure-envelope field lacks cryptographic commitment evidence");
+} else if (expectedProtectionProvider === "tcrypt") {
+  requireGate(fieldProofs.every((field) => field.mask_result_sha256?.length === 64 && field.unmask_result_sha256?.length === 64), "a TCrypt transaction result lacks its commitment");
+}
+requireGate(handoffs.every((handoff) => handoff.evidence.external_receipt_id && handoff.evidence.verification_status.includes("persisted")), "an agent handoff lacks its persisted auditor receipt");
 requireGate(handoffs.every((handoff) => handoff.evidence.receipt_location !== null), "an auditor receipt lacks its storage location");
 
 const durableLedger = await json(`/api/applications/${proofApplicationId}/agent-communications`);
@@ -96,7 +102,7 @@ requireGate((completed.flow_registry_chain?.block_height ?? 0) > 0, "completed c
 
 const statusAfter = await json("/api/weilliptic/status");
 requireGate(statusAfter.receipts.live_verified === true, "receipt status did not become live verified");
-requireGate(statusAfter.runtime.tcrypt.live_verified === true, "TCrypt status did not become live verified");
+requireGate(statusAfter.runtime.handoff_protection.live_verified === true, "handoff-protection status did not become live verified");
 requireGate(statusAfter.runtime.cerebrum.live_verified === true, "Cerebrum status did not become live verified");
 
 console.log(JSON.stringify({
@@ -110,10 +116,13 @@ console.log(JSON.stringify({
     batch: proof.batch_id,
     transaction_index: proof.transaction_index,
   },
-  tcrypt: {
+  handoff_protection: {
+    provider: expectedProtectionProvider,
+    method: handoffs[0]?.payload.protection_method,
+    key_reference: handoffs[0]?.payload.key_reference,
     handoffs: handoffs.length,
     protected_fields: fieldProofs.length,
-    finalized_mask_unmask_calls: fieldProofs.length * 2,
+    recipient_boundary_checks: fieldProofs.length,
     auditor_receipts: handoffs.length,
     durable_reload_verified: true,
   },

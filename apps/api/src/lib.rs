@@ -16,9 +16,9 @@ use apta_domain::{
 use apta_orchestrator::{LoanEngine, OrchestratorError};
 use apta_storage::{DynMortgageRepository, MemoryCaseRepository, PostgresCaseRepository};
 use apta_weilliptic::{
-    CapabilityState, HumanDecisionInput, IntegrationMode, IntegrationStatus, LiveError,
-    MortgageFlowInput, ReceiptProviderStatus, TcryptHandoffInput, WeillipticReceiptProvider,
-    WeillipticRuntime,
+    CapabilityState, HandoffProtectionInput, HumanDecisionInput, IntegrationMode,
+    IntegrationStatus, LiveError, MortgageFlowInput, ReceiptProviderStatus,
+    WeillipticReceiptProvider, WeillipticRuntime,
 };
 use async_stream::stream;
 use axum::{
@@ -279,12 +279,15 @@ fn synchronized_weilliptic_status(
     };
     runtime.mode = if receipt_live_verified
         && runtime.cerebrum.live_verified
-        && runtime.tcrypt.live_verified
+        && runtime.handoff_protection.live_verified
     {
         IntegrationMode::AllLiveVerified
     } else if receipt_configured
         || matches!(runtime.cerebrum.state, CapabilityState::Configured)
-        || matches!(runtime.tcrypt.state, CapabilityState::Configured)
+        || matches!(
+            runtime.handoff_protection.state,
+            CapabilityState::Configured
+        )
     {
         IntegrationMode::PartiallyConfigured
     } else {
@@ -301,7 +304,7 @@ async fn protect_agent_handoffs(
     let inputs = ledger
         .communications
         .into_iter()
-        .map(|communication| TcryptHandoffInput {
+        .map(|communication| HandoffProtectionInput {
             sequence: communication.sequence_number,
             from_agent: communication.from.code,
             to_agent: communication.to.code,
@@ -585,8 +588,10 @@ async fn prove_agent_communications(
     let mut ledger = state.engine.agent_communication_ledger(&id).await?;
     if ledger.execution_mode == "weilliptic"
         && ledger.communications.iter().all(|communication| {
-            communication.payload.protection_provider == "tcrypt"
-                && communication.payload.roundtrip_verified == Some(true)
+            matches!(
+                communication.payload.protection_provider.as_str(),
+                "tcrypt" | "apta_secure_envelope"
+            ) && communication.payload.roundtrip_verified == Some(true)
                 && communication.evidence.external_receipt_id.is_some()
                 && communication
                     .evidence
@@ -619,7 +624,7 @@ async fn prove_agent_communications(
 
         let protected = state
             .weilliptic
-            .protect_handoff(TcryptHandoffInput {
+            .protect_handoff(HandoffProtectionInput {
                 sequence: communication.sequence_number,
                 from_agent: communication.from.code.clone(),
                 to_agent: communication.to.code.clone(),
@@ -628,17 +633,30 @@ async fn prove_agent_communications(
                 payload: communication.payload.safe_view.clone(),
             })
             .await?;
-        let all_tcrypt_transactions_finalized = protected.field_protections.iter().all(|field| {
-            field.mask_chain.status.eq_ignore_ascii_case("finalized")
-                && field.unmask_chain.status.eq_ignore_ascii_case("finalized")
-                && field.roundtrip_verified
+        let all_provider_evidence_valid = protected.field_protections.iter().all(|field| {
+            let provider_valid = if protected.provider == "tcrypt" {
+                field
+                    .mask_chain
+                    .as_ref()
+                    .is_some_and(|chain| chain.status.eq_ignore_ascii_case("finalized"))
+                    && field
+                        .unmask_chain
+                        .as_ref()
+                        .is_some_and(|chain| chain.status.eq_ignore_ascii_case("finalized"))
+            } else {
+                field.key_id.is_some()
+                    && field.nonce_sha256.is_some()
+                    && field.aad_sha256.is_some()
+                    && field.ciphertext_sha256.is_some()
+            };
+            provider_valid && field.roundtrip_verified
         });
-        if !protected.roundtrip_verified || !all_tcrypt_transactions_finalized {
+        if !protected.roundtrip_verified || !all_provider_evidence_valid {
             return Err(ApiError {
                 status: StatusCode::BAD_GATEWAY,
-                code: "tcrypt_proof_not_finalized",
+                code: "handoff_protection_not_verified",
                 message: format!(
-                    "TCrypt protection did not finalize for handoff {}",
+                    "Handoff protection did not verify for handoff {}",
                     communication.handoff_id
                 ),
             });
@@ -683,34 +701,71 @@ async fn prove_agent_communications(
             });
         }
 
-        communication.payload.mode = "tokenized".into();
+        communication.payload.mode = if protected.provider == "tcrypt" {
+            "tokenized".into()
+        } else {
+            "encrypted_envelope".into()
+        };
         communication.payload.safe_view = serde_json::from_str(&protected.protected_json)?;
         communication.payload.envelope_id = Some(format!(
-            "apta:tcrypt-envelope:{}:{}",
+            "apta:{}:{}:{}",
+            protected.provider,
             communication.handoff_id,
             &protected.protected_sha256[..12]
         ));
-        communication.payload.protection_provider = "tcrypt".into();
+        communication.payload.protection_provider = protected.provider.clone();
+        communication.payload.protection_method = Some(protected.method.clone());
+        communication.payload.key_reference = protected.key_id.clone();
         communication.payload.protected_fields = protected.protected_fields.clone();
         communication.payload.protected_payload_commitment_sha256 =
             Some(protected.protected_sha256.clone());
         communication.payload.roundtrip_verified = Some(protected.roundtrip_verified);
-        communication.payload.platform_contract_id = contract_id.clone();
+        communication.payload.platform_contract_id = (protected.provider == "tcrypt")
+            .then(|| contract_id.clone())
+            .flatten();
         communication.payload.protection_evidence = protected
             .field_protections
             .iter()
             .map(|field| CommunicationProtectionEvidence {
                 field: field.field.clone(),
                 reference_commitment: field.reference_commitment.clone(),
-                location: field.location,
+                location: field.location.unwrap_or(0),
                 roundtrip_verified: field.roundtrip_verified,
-                mask_block_height: i64::try_from(field.mask_chain.block_height).unwrap_or(i64::MAX),
-                mask_batch_id: field.mask_chain.batch_id.clone(),
-                mask_result_sha256: field.mask_chain.result_sha256.clone(),
-                unmask_block_height: i64::try_from(field.unmask_chain.block_height)
-                    .unwrap_or(i64::MAX),
-                unmask_batch_id: field.unmask_chain.batch_id.clone(),
-                unmask_result_sha256: field.unmask_chain.result_sha256.clone(),
+                mask_block_height: field
+                    .mask_chain
+                    .as_ref()
+                    .map(|chain| i64::try_from(chain.block_height).unwrap_or(i64::MAX))
+                    .unwrap_or_default(),
+                mask_batch_id: field
+                    .mask_chain
+                    .as_ref()
+                    .map(|chain| chain.batch_id.clone())
+                    .unwrap_or_default(),
+                mask_result_sha256: field
+                    .mask_chain
+                    .as_ref()
+                    .map(|chain| chain.result_sha256.clone())
+                    .unwrap_or_default(),
+                unmask_block_height: field
+                    .unmask_chain
+                    .as_ref()
+                    .map(|chain| i64::try_from(chain.block_height).unwrap_or(i64::MAX))
+                    .unwrap_or_default(),
+                unmask_batch_id: field
+                    .unmask_chain
+                    .as_ref()
+                    .map(|chain| chain.batch_id.clone())
+                    .unwrap_or_default(),
+                unmask_result_sha256: field
+                    .unmask_chain
+                    .as_ref()
+                    .map(|chain| chain.result_sha256.clone())
+                    .unwrap_or_default(),
+                algorithm: Some(field.algorithm.clone()),
+                key_id: field.key_id.clone(),
+                nonce_sha256: field.nonce_sha256.clone(),
+                aad_sha256: field.aad_sha256.clone(),
+                ciphertext_sha256: field.ciphertext_sha256.clone(),
             })
             .collect();
 
@@ -736,9 +791,18 @@ async fn prove_agent_communications(
 
     ledger.execution_mode = "weilliptic".into();
     ledger.source.projection = "postgresql_plus_live_weilliptic_projection".into();
-    ledger.source.protection_relation = contract_id
-        .map(|id| format!("weilliptic_tcrypt_contract:{id}"))
-        .unwrap_or_else(|| "weilliptic_tcrypt_contract".into());
+    let provider = ledger
+        .communications
+        .first()
+        .map(|communication| communication.payload.protection_provider.as_str())
+        .unwrap_or("unknown");
+    ledger.source.protection_relation = if provider == "tcrypt" {
+        contract_id
+            .map(|id| format!("weilliptic_tcrypt_contract:{id}"))
+            .unwrap_or_else(|| "weilliptic_tcrypt_contract".into())
+    } else {
+        "apta_secure_envelope + receipt_bound_ciphertext_commitments".into()
+    };
     ledger.source.evidence_relation = "weilliptic_auditor_persisted_receipts".into();
     state
         .engine
@@ -1297,6 +1361,10 @@ mod tests {
         assert_eq!(body["receipts"]["configured"], false);
         assert_eq!(body["receipts"]["live_verified"], false);
         assert_eq!(body["runtime"]["cerebrum"]["live_verified"], false);
+        assert_eq!(
+            body["runtime"]["handoff_protection"]["live_verified"],
+            false
+        );
         assert_eq!(body["runtime"]["tcrypt"]["live_verified"], false);
     }
 
@@ -1305,8 +1373,8 @@ mod tests {
         let mut runtime = apta_weilliptic::WeillipticRuntime::unconfigured().status();
         runtime.cerebrum.state = apta_weilliptic::CapabilityState::Configured;
         runtime.cerebrum.live_verified = true;
-        runtime.tcrypt.state = apta_weilliptic::CapabilityState::Configured;
-        runtime.tcrypt.live_verified = true;
+        runtime.handoff_protection.state = apta_weilliptic::CapabilityState::Configured;
+        runtime.handoff_protection.live_verified = true;
         let receipts = apta_weilliptic::ReceiptProviderStatus {
             configured: true,
             live_verified: true,

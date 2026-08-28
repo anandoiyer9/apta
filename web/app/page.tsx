@@ -41,7 +41,7 @@ const viewCopy: Record<View, { eyebrow: string; title: string; description: stri
   evidence: { eyebrow: "Evidence lineage", title: "Evidence graph", description: "Trace each material fact from source location through transformations to its decision use." },
   approvals: { eyebrow: "Human authority", title: "Approval center", description: "Review the current decision snapshot, unresolved warnings, evidence, and separation-of-duties result." },
   compliance: { eyebrow: "Fair lending oversight", title: "Compliance investigations", description: "Reproduce challenged decisions from source documents, credit, policy retrievals, pricing, agent communications, and matched-file analysis." },
-  audit: { eyebrow: "Agent execution evidence", title: "Under the hood", description: deploymentMode === "weilliptic" ? "TCrypt-protected handoffs and signed, linked receipts around the same regulated-agent workflow." : "Conventional protected infrastructure with readable task payloads and institution-controlled execution logs." },
+  audit: { eyebrow: "Agent execution evidence", title: "Under the hood", description: deploymentMode === "weilliptic" ? "Receipt-bound encrypted handoffs and signed, linked Weilliptic evidence around the same regulated-agent workflow." : "Conventional protected infrastructure with readable task payloads and institution-controlled execution logs." },
 };
 
 function Pill({ tone = "neutral", children }: { tone?: Tone; children: React.ReactNode }) {
@@ -130,6 +130,7 @@ type WeillipticStatus = {
     tcrypt_contract_id: string | null;
     receipts: WeillipticCapability;
     cerebrum: WeillipticCapability;
+    handoff_protection: WeillipticCapability;
     tcrypt: WeillipticCapability;
     startup_error: string | null;
   };
@@ -146,14 +147,22 @@ type ProtectedHandoff = {
   protected_json: string;
   roundtrip_verified: boolean;
   method: string;
+  provider: string;
+  algorithm: string;
+  key_id: string | null;
   field_protections: {
     field: string;
-    tokenized_value: string;
+    protected_value: string;
     reference_commitment: string;
-    location: number;
+    location: number | null;
     roundtrip_verified: boolean;
-    mask_chain: { status: string; block_height: number; batch_id: string; result_sha256: string };
-    unmask_chain: { status: string; block_height: number; batch_id: string; result_sha256: string };
+    algorithm: string;
+    key_id: string | null;
+    nonce_sha256: string | null;
+    aad_sha256: string | null;
+    ciphertext_sha256: string | null;
+    mask_chain: null | { status: string; block_height: number; batch_id: string; result_sha256: string };
+    unmask_chain: null | { status: string; block_height: number; batch_id: string; result_sha256: string };
   }[];
 };
 
@@ -439,7 +448,7 @@ export default function Home() {
           {view === "compliance" && (legacyDemoViews ? <Compliance loan={selected} /> : <OperationalMortgageConsole mode="compliance" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} apiStatus={apiStatus} deploymentMode={deploymentMode} />)}
           {view === "audit" && <Audit loan={selected} apiStatus={apiStatus} />}
         </div>
-        <footer className="app-footer"><span>Apta UAT-3</span><span>Portfolio provenance: deterministic synthetic identities, documents, bureau reports, properties, workflows, and decisions</span><span>Proof plane: Weilliptic receipts · TCrypt · Cerebrum human gate</span></footer>
+        <footer className="app-footer"><span>Apta UAT-3</span><span>Portfolio provenance: deterministic synthetic identities, documents, bureau reports, properties, workflows, and decisions</span><span>Proof plane: Weilliptic receipts · receipt-bound secure envelopes · Cerebrum human gate</span></footer>
       </main>
       {toast && <div className="toast" role="status"><span>✓</span>{toast}</div>}
     </div>
@@ -1034,7 +1043,7 @@ function Audit({ loan, apiStatus }: { loan: LoanCase; apiStatus: "checking" | "c
   const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? defaultApiBase;
   const proof = receiptRecord?.receipt?.provider_proof ?? null;
   const verified = Boolean(receiptRecord?.verification?.verified && proof);
-  const allLiveVerified = Boolean(status?.runtime.receipts.live_verified && status.runtime.tcrypt.live_verified && status.runtime.cerebrum.live_verified);
+  const allLiveVerified = Boolean(status?.runtime.receipts.live_verified && status.runtime.handoff_protection.live_verified && status.runtime.cerebrum.live_verified);
 
   const readJson = async <T,>(response: Response): Promise<T> => {
     const body = await response.json();
@@ -1089,13 +1098,13 @@ function Audit({ loan, apiStatus }: { loan: LoanCase; apiStatus: "checking" | "c
   ];
   const capabilityRows = status ? [
     ["Receipts", status.runtime.receipts.state === "configured", status.runtime.receipts.live_verified, status.runtime.receipts.implementation],
-    ["TCrypt", status.runtime.tcrypt.state === "configured", status.runtime.tcrypt.live_verified, status.runtime.tcrypt.implementation],
+    ["Handoff encryption", status.runtime.handoff_protection.state === "configured", status.runtime.handoff_protection.live_verified, status.runtime.handoff_protection.implementation],
     ["Cerebrum", status.runtime.cerebrum.state === "configured", status.runtime.cerebrum.live_verified, status.runtime.cerebrum.implementation],
   ] as const : [];
 
   return <div className="audit-demo">
     <section className="panel execution-posture posture-weilliptic">
-      <div><span>Live Weilliptic proof plane</span><h2>Same mortgage controls · stronger transport and execution evidence</h2><p>Apta keeps the same bounded agents and human lending authority. The Weilliptic branch adds TCrypt field protection, wallet-authorized auditor receipts, and a durable Cerebrum human gate.</p></div>
+      <div><span>Live Weilliptic proof plane</span><h2>Same mortgage controls · stronger transport and execution evidence</h2><p>Apta keeps the same bounded agents and human lending authority. Real Weilliptic Auditor receipts prove each action, Cerebrum persists the human gate, and Apta&apos;s bank-controlled secure envelope protects the handoff payload while TCrypt is unavailable on this pod.</p></div>
       <div className="posture-controls"><span>✓ No sandbox fallback</span><span>✓ Official WADK pinned</span><span>✓ Raw PII excluded from receipts</span><span>{allLiveVerified ? "✓ All paths live verified" : "○ Run each live proof"}</span></div>
     </section>
 
@@ -1104,15 +1113,15 @@ function Audit({ loan, apiStatus }: { loan: LoanCase; apiStatus: "checking" | "c
     <section className="panel live-proof-control">
       <SectionTitle title="Weilliptic control plane" kicker="Values below come from the running Rust API and configured platform contracts" action={<Pill tone={allLiveVerified ? "good" : status ? "warn" : "neutral"}>{allLiveVerified ? "all live verified" : status ? "ready for live proof" : "connecting"}</Pill>} />
       <div className="live-capability-grid">{capabilityRows.map(([name, configured, live, implementation]) => <div key={name}><span>{name}</span><strong>{live ? "Live platform proof verified" : configured ? "Configured · awaiting run" : "Not configured"}</strong><small>{implementation}</small><Pill tone={live ? "good" : configured ? "warn" : "bad"}>{live ? "verified" : configured ? "ready" : "blocked"}</Pill></div>)}</div>
-      <div className="live-contract-strip"><Manifest label="Wallet" value={status?.runtime.wallet_address ?? "Not loaded"} /><Manifest label="TCrypt contract" value={status?.runtime.tcrypt_contract_id ?? "Not configured"} /><Manifest label="StepAgent contract" value={status?.runtime.step_agent_contract_id ?? "Not configured"} /><Manifest label="FlowRegistry" value={status?.runtime.flow_registry_contract_id ?? "Not configured"} /></div>
-      <div className="live-proof-actions"><span>Use the ledger below to run TCrypt and receipt every recorded handoff.</span><button disabled={working !== null} onClick={openHumanGate}>{working === "cerebrum" ? "Persisting human gate…" : "Open durable human gate"}</button></div>
+      <div className="live-contract-strip"><Manifest label="Wallet" value={status?.runtime.wallet_address ?? "Not loaded"} /><Manifest label="Handoff protection" value={status?.runtime.handoff_protection.implementation ?? "Not configured"} /><Manifest label="StepAgent contract" value={status?.runtime.step_agent_contract_id ?? "Not configured"} /><Manifest label="FlowRegistry" value={status?.runtime.flow_registry_contract_id ?? "Not configured"} /></div>
+      <div className="live-proof-actions"><span>Use the ledger below to encrypt and Weilliptic-receipt every recorded handoff.</span><button disabled={working !== null} onClick={openHumanGate}>{working === "cerebrum" ? "Persisting human gate…" : "Open durable human gate"}</button></div>
     </section>
 
     {false && <>
     <section className="panel agent-wire-panel">
-      <SectionTitle title="Live agent-to-agent payload wire" kicker={`${loan.id} · the API reads the current synthetic mortgage case, then calls the deployed TCrypt contract`} action={<Pill tone={handoffs.length ? "good" : "warn"}>{handoffs.length ? `${handoffs.length} round trips verified` : "Not run"}</Pill>} />
-      <div className="agent-wire-table"><div className="agent-wire-row agent-wire-head"><span>Hop</span><span>Method</span><span>Agent handoff</span><span>TCrypt-protected payload</span><span>Contract result evidence</span></div>{handoffs.length ? handoffs.map((handoff) => <div className="agent-wire-row" key={handoff.sequence}><span><b>{String(handoff.sequence).padStart(2, "0")}</b><small>{handoff.purpose}</small></span><span><strong>{handoff.method}</strong><small>{handoff.protected_fields.join(" · ")}</small></span><span><strong>{handoff.from_agent.replaceAll("_", " ")}</strong><small>→ {handoff.to_agent.replaceAll("_", " ")}</small></span><span><code>{handoff.protected_json}</code><small>plaintext sha256 {handoff.plaintext_sha256.slice(0, 16)}… · protected sha256 {handoff.protected_sha256.slice(0, 16)}…</small></span><span><code>{handoff.field_protections.map((field) => `${field.field}@location-${field.location}`).join(" · ")}</code><small>{handoff.field_protections.length} finalized mask/unmask pairs · result {handoff.field_protections[0]?.mask_chain.result_sha256.slice(0, 14)}…</small></span></div>) : plannedHandoffs.map((handoff, index) => <div className="agent-wire-row wire-awaiting" key={handoff[0]}><span><b>{String(index + 1).padStart(2, "0")}</b><small>planned</small></span><span><strong>TCrypt mask / unmask</strong><small>no local substitute</small></span><span><strong>{handoff[0]}</strong><small>→ {handoff[1]}</small></span><span><code>Awaiting live contract response</code><small>{handoff[2]}</small></span><span><code>—</code><small>No result claimed before execution</small></span></div>)}</div>
-      <div className="transport-explainer"><span>Payload-level protection</span><p>The UI displays only TCrypt tokens and commitments returned by the live path. Plaintext exists at the bounded producing and consuming edges; intermediate orchestration and telemetry receive the protected representation.</p></div>
+      <SectionTitle title="Live agent-to-agent payload wire" kicker={`${loan.id} · the API reads the current synthetic mortgage case, then applies the configured protection provider`} action={<Pill tone={handoffs.length ? "good" : "warn"}>{handoffs.length ? `${handoffs.length} round trips verified` : "Not run"}</Pill>} />
+      <div className="agent-wire-table"><div className="agent-wire-row agent-wire-head"><span>Hop</span><span>Method</span><span>Agent handoff</span><span>Encrypted payload</span><span>Protection evidence</span></div>{handoffs.length ? handoffs.map((handoff) => <div className="agent-wire-row" key={handoff.sequence}><span><b>{String(handoff.sequence).padStart(2, "0")}</b><small>{handoff.purpose}</small></span><span><strong>{handoff.method}</strong><small>{handoff.protected_fields.join(" · ")}</small></span><span><strong>{handoff.from_agent.replaceAll("_", " ")}</strong><small>→ {handoff.to_agent.replaceAll("_", " ")}</small></span><span><code>{handoff.protected_json}</code><small>plaintext sha256 {handoff.plaintext_sha256.slice(0, 16)}… · protected sha256 {handoff.protected_sha256.slice(0, 16)}…</small></span><span><code>{handoff.field_protections.map((field) => `${field.field}:${field.key_id ?? field.location ?? "protected"}`).join(" · ")}</code><small>{handoff.field_protections.length} recipient-bound fields · {handoff.algorithm}</small></span></div>) : plannedHandoffs.map((handoff, index) => <div className="agent-wire-row wire-awaiting" key={handoff[0]}><span><b>{String(index + 1).padStart(2, "0")}</b><small>planned</small></span><span><strong>Configured secure envelope</strong><small>fail closed</small></span><span><strong>{handoff[0]}</strong><small>→ {handoff[1]}</small></span><span><code>Awaiting live protection</code><small>{handoff[2]}</small></span><span><code>—</code><small>No result claimed before execution</small></span></div>)}</div>
+      <div className="transport-explainer"><span>Payload-level protection</span><p>The UI displays only protected values and commitments. Plaintext exists at the bounded producing and consuming edges; intermediate orchestration and telemetry receive the encrypted representation.</p></div>
     </section>
 
     <div className="audit-layout"><section className="panel live-receipt-panel"><SectionTitle title="Wallet-authorized execution receipt" kicker="Issued only after the official WADK call returns WeilChain transaction evidence" action={<Pill tone={verified ? "good" : receiptRecord ? "bad" : "warn"}>{verified ? "Chain transaction verified" : receiptRecord ? receiptRecord.status.replaceAll("_", " ") : "Not issued"}</Pill>} />{proof && receiptRecord?.receipt ? <><div className="live-receipt-hero"><span>Receipt ID</span><strong>{receiptRecord.receipt.receipt_id}</strong><small>{receiptRecord.receipt.signature.algorithm} · {receiptRecord.provider}</small></div><div className="receipt-proof-grid"><div><span>Wallet</span><code>{proof.wallet_address}</code></div><div><span>WeilChain receipt</span><code>{proof.chain_receipt_id}</code></div><div><span>Block / transaction</span><code>{proof.block_height} · batch {proof.batch_id} · tx {proof.transaction_index}</code></div><div><span>Status / time</span><code>{proof.transaction_status} · {new Date(proof.creation_time).toLocaleString()}</code></div><div><span>Request commitment</span><code>{receiptRecord.request_commitment}</code></div><div><span>Transaction-result commitment</span><code>{proof.transaction_result_sha256}</code></div></div><a className="receipt-explorer-link" href={proof.explorer_url} target="_blank" rel="noreferrer">Open Weilliptic explorer ↗</a></> : <div className="live-proof-empty"><strong>No chain proof is being simulated.</strong><p>Run step 1 to submit the current workflow receipt through the configured wallet. A receipt ID, wallet, block, batch, transaction index, and result commitment appear here only after acknowledgment.</p>{receiptRecord?.failure_code && <code>{receiptRecord.failure_code}</code>}</div>}<div className="safe-event-list"><span>{events.length} current case events remain visible as operational context</span>{events.slice(0, 4).map((event) => <div key={event.receipt}><code>{event.kind}</code><strong>{event.title}</strong><small>{event.actor} · no raw document body in receipt payload</small></div>)}</div></section>

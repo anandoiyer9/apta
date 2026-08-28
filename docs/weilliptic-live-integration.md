@@ -7,7 +7,7 @@ or authenticated human lending authority implemented on `main`.
 | Capability | Apta implementation | Success condition |
 | --- | --- | --- |
 | Execution receipts | Official WADK wallet client executing the auditor applet's `validate_and_persist_receipt` method | The auditor validates the safe content hash and returns its platform-issued receipt ID and storage location |
-| Agent handoff protection | Deployed TCrypt `mask(text)` and `unmask(hash, location)` | Every selected field is tokenized, the protected JSON contains the returned token, and an authorized-edge unmask round trip matches |
+| Agent handoff protection | Provider-neutral adapter: TCrypt when available, otherwise an explicitly labeled bank-controlled AES-256-GCM envelope with HKDF-SHA256 field keys | Every selected field is encrypted, route/purpose is authenticated as AAD, and the authorized recipient boundary verifies decryption |
 | Durable human gate | Apta mortgage StepAgent plus Cerebrum FlowRegistry | The applet pauses at `HumanUnderwritingAuthority`, the commitment-only context is persisted, and a later human attachment resumes to `Done` |
 
 Apta uses that auditor-returned identifier verbatim as both the domain receipt ID and the
@@ -16,9 +16,10 @@ request hash or transaction metadata. The separate transaction commitment binds 
 block, batch, transaction index, creation time, and returned result without pretending to be the
 wallet's raw cryptographic signature.
 
-There is no local receipt signer, TCrypt substitute, fabricated chain response, or sandbox
-fallback. `GET /api/weilliptic/status` reports a capability as live-verified only after a
-real call succeeds in the current API process.
+There is no local receipt signer, fabricated chain response, or sandbox fallback. The secure
+envelope is not called or represented as TCrypt. `GET /api/weilliptic/status` reports each
+capability and provider independently and marks it live-verified only after a real operation
+succeeds in the current API process.
 
 ## Current platform readiness — 2026-08-27
 
@@ -33,19 +34,19 @@ The complete Cerebrum path is live-verified in this generation: StepAgent pause,
 FlowRegistry persistence and reload, human-decision attachment, resume, and finalization
 all succeeded with no applicant PII in the persisted context.
 
-Two Weilliptic-owned prerequisites still prevent a truthful full comparison video:
+The designated Vistara account is now enrolled. A live Auditor test finalized and returned
+receipt ID
+`engineering.vistara_d9290afd2aee7943a1250ff256ad5961968767df8cfbbcfeadc9b4907b17f9020c4c9752_1944a6eb6fb666d312d35c400d3b9f6a1622e8ba825b2b83f27081c0997933e0`
+at storage location `131073`. The receipt identifier is the platform response, not a locally
+constructed display value.
 
-- the official SDK resolves the current auditor, but the designated Vistara account is not
-  enrolled in any organization on the restarted network (`wallet link-org` returns no
-  memberships), so receipt persistence returns HTTP 417 `User not part of this
-  organization`;
-- TCrypt does not resolve through Sentinel, the prior real TCrypt address no longer has
+TCrypt remains unavailable in the current pod: it does not resolve through Sentinel, the prior real TCrypt address no longer has
   contract metadata, and the official documentation publishes neither a current address
   nor a deployable TCrypt artifact.
 
-Apta therefore claims live Cerebrum execution, but does not claim a live receipt or TCrypt
-protection for this generation. The Weilliptic team must re-enroll the designated account
-in Vistara and restore/provide TCrypt. The exact handoff and verification procedure is in
+Apta therefore uses the real Weilliptic Auditor and Cerebrum paths, while the data-in-flight
+control is the separately identified Apta secure-envelope provider. It does not claim TCrypt
+protection for this generation. The exact handoff and verification procedure is in
 [`weilliptic-deployment-readiness-2026-08-21.md`](weilliptic-deployment-readiness-2026-08-21.md).
 
 Historical public contracts on the retired us-west pod

@@ -28,6 +28,8 @@ type AgentCommunication = {
     contains_restricted_fields: boolean;
     envelope_id: string | null;
     protection_provider: string;
+    protection_method: string | null;
+    key_reference: string | null;
     protected_fields: string[];
     protected_payload_commitment_sha256: string | null;
     recipient_ref: string;
@@ -44,6 +46,11 @@ type AgentCommunication = {
       unmask_block_height: number;
       unmask_batch_id: string;
       unmask_result_sha256: string;
+      algorithm: string | null;
+      key_id: string | null;
+      nonce_sha256: string | null;
+      aad_sha256: string | null;
+      ciphertext_sha256: string | null;
     }[];
   };
   evidence: {
@@ -144,7 +151,7 @@ export function AgentCommunicationLedgerView({
     const communications = ledger?.communications ?? [];
     return {
       restricted: communications.filter((item) => item.payload.contains_restricted_fields).length,
-      protected: communications.filter((item) => item.payload.protection_provider === "tcrypt").length,
+      protected: communications.filter((item) => item.payload.protection_provider !== "none").length,
       receipts: communications.filter((item) => item.evidence.external_receipt_id).length,
     };
   }, [ledger]);
@@ -190,7 +197,7 @@ export function AgentCommunicationLedgerView({
           </span>
           {deploymentMode === "weilliptic" && (
             <button className="ledger-proof-button" type="button" disabled={loading || Boolean(error) || proving || proofPersisted} onClick={() => void proveCommunications()}>
-              {proving ? "TCrypt + receipts executing…" : proofPersisted ? "Protected evidence persisted" : "Protect + receipt every handoff"}
+              {proving ? "Encryption + receipts executing…" : proofPersisted ? "Protected evidence persisted" : "Protect + receipt every handoff"}
             </button>
           )}
         </div>
@@ -200,7 +207,7 @@ export function AgentCommunicationLedgerView({
         <div className="ledger-metrics">
           <div><small>Recorded handoffs</small><strong>{ledger.communications.length}</strong><span>{ledger.workflow_id}</span></div>
           <div><small>Restricted-data hops</small><strong>{metrics.restricted}</strong><span>Purpose-scoped agent tasks</span></div>
-          <div><small>TCrypt envelopes</small><strong>{metrics.protected}</strong><span>{metrics.protected ? "Payload protection recorded" : "Transport controls only"}</span></div>
+          <div><small>Encrypted envelopes</small><strong>{metrics.protected}</strong><span>{metrics.protected ? "Payload protection recorded" : "Transport controls only"}</span></div>
           <div><small>External receipts</small><strong>{metrics.receipts}</strong><span>{metrics.receipts ? "Auditor-issued persisted evidence" : "Institution-custodied logs"}</span></div>
         </div>
       )}
@@ -226,14 +233,16 @@ export function AgentCommunicationLedgerView({
           <div className="communication-chain" aria-label="Recorded agent-to-agent communications">
             {ledger.communications.map((communication, index) => {
               const isExpanded = expanded.has(communication.handoff_id);
+              const protectedHandoff = communication.payload.protection_provider !== "none";
               const protectedByTcrypt = communication.payload.protection_provider === "tcrypt";
+              const secureEnvelope = communication.payload.protection_provider === "apta_secure_envelope";
               const hasReceipt = Boolean(communication.evidence.external_receipt_id);
               const receiptVerified = hasReceipt && (
                 communication.evidence.verification_status.includes("persisted")
                 || communication.evidence.verification_status.includes("finalized")
               );
               return (
-                <article className={`communication-block ${protectedByTcrypt ? "communication-protected" : "communication-conventional"}`} key={communication.handoff_id}>
+                <article className={`communication-block ${protectedHandoff ? "communication-protected" : "communication-conventional"}`} key={communication.handoff_id}>
                   <div className="communication-step-rail">
                     <span>{String(communication.sequence_number).padStart(2, "0")}</span>
                     {index < ledger.communications.length - 1 && <i />}
@@ -269,11 +278,11 @@ export function AgentCommunicationLedgerView({
                     <div className="communication-evidence-grid">
                       <section className="payload-evidence">
                         <div className="evidence-box-title">
-                          <div><small>DATA IN FLIGHT</small><strong>{protectedByTcrypt ? "TCrypt-protected payload" : "Readable task payload"}</strong></div>
-                          <span className={protectedByTcrypt ? "evidence-good" : "evidence-warn"}>{protectedByTcrypt ? "PROTECTED" : "CONVENTIONAL"}</span>
+                          <div><small>DATA IN FLIGHT</small><strong>{protectedByTcrypt ? "TCrypt-protected payload" : secureEnvelope ? "Bank-controlled encrypted envelope" : "Readable task payload"}</strong></div>
+                          <span className={protectedHandoff ? "evidence-good" : "evidence-warn"}>{protectedHandoff ? "PROTECTED" : "CONVENTIONAL"}</span>
                         </div>
                         <pre>{JSON.stringify(communication.payload.safe_view, null, 2)}</pre>
-                        <p>{protectedByTcrypt ? "Routing infrastructure handles protected content; recovery is limited to the authorized execution edge." : "TLS protects the connection. The authorized service receives this synthetic restricted payload in readable form."}</p>
+                        <p>{protectedHandoff ? "Routing infrastructure handles ciphertext; decryption is limited to the authorized recipient edge. The ciphertext commitment is bound into the Weilliptic action receipt." : "TLS protects the connection. The authorized service receives this synthetic restricted payload in readable form."}</p>
                       </section>
 
                       <section className="record-evidence">
@@ -288,7 +297,7 @@ export function AgentCommunicationLedgerView({
                           {hasReceipt && <div><dt>Auditor storage</dt><dd>{communication.evidence.receipt_location !== null ? `Location ${communication.evidence.receipt_location}` : "Persisted"}</dd></div>}
                           {hasReceipt && <div><dt>Chain position</dt><dd>{communication.evidence.block_height ? `Block ${communication.evidence.block_height}` : "Finalization recorded"}{communication.evidence.batch_id ? ` · ${communication.evidence.batch_id}` : ""}</dd></div>}
                         </dl>
-                        <p>{hasReceipt ? "The auditor-issued receipt binds this action to its actor and protected payload commitment; its ID, storage location, and transaction evidence come from the platform response." : "This record supports observability and replay, but remains under the institution&apos;s administrative custody."}</p>
+                        <p>{hasReceipt ? "The Weilliptic Auditor receipt binds this action to its actor and protected-payload commitment; its ID and storage location come from the live platform response." : "This record supports observability and replay, but remains under the institution&apos;s administrative custody."}</p>
                       </section>
                     </div>
 
@@ -302,11 +311,13 @@ export function AgentCommunicationLedgerView({
                         <div><small>Payload commitment</small><code>{communication.payload.payload_commitment_sha256}</code></div>
                         <div><small>Previous record</small><code>{communication.evidence.previous_record_sha256 ?? "No independently enforced link"}</code></div>
                         <div><small>Protection provider</small><code>{communication.payload.protection_provider}{communication.payload.envelope_id ? ` · ${communication.payload.envelope_id}` : ""}</code></div>
+                        {communication.payload.protection_method && <div><small>Protection method</small><code>{communication.payload.protection_method}</code></div>}
+                        {communication.payload.key_reference && <div><small>Non-secret key reference</small><code>{communication.payload.key_reference}</code></div>}
                         <div><small>Verification</small><code>{label(communication.evidence.verification_status)}</code></div>
                         {communication.payload.protected_fields.length > 0 && <div><small>Protected fields</small><code>{communication.payload.protected_fields.join(", ")}</code></div>}
                         {communication.payload.platform_contract_id && <div><small>TCrypt contract</small><code>{communication.payload.platform_contract_id}</code></div>}
                         {communication.evidence.signature_algorithm && <div><small>Signature</small><code>{communication.evidence.signature_algorithm}</code></div>}
-                        {communication.payload.protection_evidence.map((field) => <div className="tcrypt-field-proof" key={`${communication.handoff_id}-${field.field}`}><small>TCrypt · {field.field}</small><code>ref {shortHash(field.reference_commitment)} · location {field.location}</code><code>mask block {field.mask_block_height} / {field.mask_batch_id} · {shortHash(field.mask_result_sha256)}</code><code>unmask block {field.unmask_block_height} / {field.unmask_batch_id} · {shortHash(field.unmask_result_sha256)}</code></div>)}
+                        {communication.payload.protection_evidence.map((field) => <div className="tcrypt-field-proof" key={`${communication.handoff_id}-${field.field}`}><small>{protectedByTcrypt ? "TCrypt" : "Secure envelope"} · {field.field}</small><code>ref {shortHash(field.reference_commitment)} · {field.algorithm ?? communication.payload.protection_method ?? "protected"}</code>{protectedByTcrypt ? <><code>mask block {field.mask_block_height} / {field.mask_batch_id} · {shortHash(field.mask_result_sha256)}</code><code>unmask block {field.unmask_block_height} / {field.unmask_batch_id} · {shortHash(field.unmask_result_sha256)}</code></> : <><code>ciphertext {shortHash(field.ciphertext_sha256)} · nonce {shortHash(field.nonce_sha256)}</code><code>AAD {shortHash(field.aad_sha256)} · recipient boundary {field.roundtrip_verified ? "verified" : "failed"}</code></>}</div>)}
                       </div>
                     )}
                   </div>

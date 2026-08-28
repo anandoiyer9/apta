@@ -6,9 +6,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+aes-gcm.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
+base64.workspace = true
 chrono.workspace = true
+hkdf.workspace = true
 apta-domain.workspace = true
 apta-orchestrator.workspace = true
 serde.workspace = true

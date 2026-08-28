@@ -68,9 +68,9 @@ test("renders the operational workbench and live Weilliptic evidence controls wi
   assert.match(ledger, /agent-communications/);
   assert.match(ledger, /Agent communication ledger/);
   assert.match(ledger, /Protect \+ receipt every handoff/);
-  assert.match(ledger, /TCrypt-protected payload/);
+  assert.match(ledger, /Bank-controlled encrypted envelope/);
   assert.match(ledger, /Weilliptic receipt/);
-  assert.match(ledger, /mask block/);
+  assert.match(ledger, /ciphertext/);
   assert.match(page, /Current architecture/);
   assert.match(operations, /Not processed/);
   assert.match(operations, /Awaiting sign-off/);
@@ -82,7 +82,7 @@ test("renders the operational workbench and live Weilliptic evidence controls wi
   assert.match(operations, /CONVENTIONAL EVIDENCE CUSTODY/);
   assert.match(operations, /INSTITUTIONAL RECORD \+ EXTERNAL PROOF PLANE/);
   assert.match(operations, /<AgentCommunicationLedgerView/);
-  assert.match(operations, /claims independent evidence only after live TCrypt and Auditor calls return successfully/);
+  assert.match(operations, /Independent evidence is claimed only after envelope verification and live Weilliptic Auditor calls return successfully/);
   assert.match(ledger, /agent-communications/);
   assert.match(ledger, /Agent communication ledger/);
   assert.match(ledger, /Readable task payload/);

@@ -21,8 +21,8 @@ The banker-facing operating surface follows an **80-application retail conventio
 - PostgreSQL JSONB snapshots, append-only safe audit events, and automatic migrations; an in-memory seeded mode runs without infrastructure.
 - Axum REST endpoints and a server-sent-event stream for redacted case activity.
 - A responsive mortgage operations workbench with pipeline, loan workspace, workflow map, evidence graph, approval center, compliance/delivery console, and under-the-hood event wire.
-- On `weilliptic-v2`, a live Weilliptic adapter that issues wallet-authorized WeilChain receipt transactions, protects selected current-case handoffs when an active TCrypt applet is configured, and persists a commitment-only Cerebrum StepAgent pause at human underwriting authority. No local proof fallback is available on this branch.
-- A Charaka-style agent communication ledger on the operational workflow screen. Its live proof action TCrypt-protects every persisted handoff field, obtains an auditor-issued receipt for every handoff, and durably projects the returned tokenized payload, receipt ID/location, and mask/unmask transaction evidence into PostgreSQL. A fresh repository read must reproduce the proof before the UI labels it finalized.
+- On `weilliptic-v2`, a live Weilliptic adapter issues wallet-authorized WeilChain receipt transactions and persists a commitment-only Cerebrum StepAgent pause at human underwriting authority. Handoff protection is provider-neutral: it can use TCrypt when the applet exists, or a separately identified bank-controlled AES-256-GCM/HKDF-SHA256 envelope when TCrypt is unavailable. There is no local receipt fallback.
+- A Charaka-style agent communication ledger on the operational workflow screen. Its live proof action encrypts every persisted handoff field, obtains a real Weilliptic Auditor receipt for every ciphertext-bound handoff, and durably projects the protected payload, receipt ID/location, and cryptographic commitments into PostgreSQL. A fresh repository read must reproduce the proof before the UI labels it finalized.
 - Database-derived work queues for 80 applications, with search, pagination, assignment, stage age, SLA, credit, ratios, conditions, and compliance signals.
 - A live seven-agent operational workflow covering document intelligence, three-bureau credit, income and employment, appraisal and local comparables, actuarial risk/pricing, compliance, and grounded decision explanation. Six persisted handoffs lead to a separate human-authority step.
 - Loan-officer and senior-underwriter workspaces with source-document inspection, three individual bureau reports, deterministic DTI/LTV, appraisal comparables, APOR/HPML context, applied policy retrievals, separation of duties, and final approve/decline/suspend controls.
@@ -103,14 +103,14 @@ docker compose up --build
 4. Open **Evidence graph**. Traverse the stored path from restricted source commitments through verified claims, calculations and policy, the model output, recommendation, human determination, domain events, and both receipt signatures. Run the modified-copy, missing-receipt, and broken-link challenges, then create a regulator disclosure package that omits restricted applicant values.
 5. Start in **Loan pipeline** as Maya Chen. Contrast the database-backed **Not processed** and **Awaiting sign-off** queues. Open an unprocessed application and select **Start review**; the workflow executes seven bounded agents, persists six communications, and creates a human-authority task.
 6. In **Loan workspace**, inspect the three bureau reports, DTI/LTV, appraisal and local comparables, pricing/APOR assessment, source documents, decision factors, and the exact versioned policy sections retrieved for the file.
-7. In **Workflow map**, open the agent communication blocks. Run live protection so each real handoff replaces its readable representation with TCrypt-returned tokens and gains an auditor-issued receipt with platform transaction evidence.
+7. In **Workflow map**, open the agent communication blocks. Run live protection so each real handoff replaces its readable representation with a ciphertext envelope and gains a Weilliptic Auditor receipt that binds the protected-payload commitment.
 8. In **Approval center**, switch between Maya Chen and Robert Ellis to demonstrate separation of duties. Only Robert can issue the final credit determination; a decline requires a cataloged, applicant-facing adverse-action reason.
 9. Open **Compliance** to investigate Isabella Carter's challenged decline. Review the allegation, source-linked adverse reason, policy retrievals, protected-attribute firewall, three matched approvals, document corpus, and the receipt-backed evidence chain.
-10. Finish in **Under the hood**. Contrast the main branch's institution-custodied logs and readable authorized-runtime handoffs with this branch's TCrypt-protected payloads, auditor-issued receipts, and durable Cerebrum human gate.
+10. Finish in **Under the hood**. Contrast the main branch's institution-custodied logs and readable authorized-runtime handoffs with this branch's encrypted payloads, real Weilliptic receipts, and durable Cerebrum human gate.
 
 On `weilliptic-v2`, **Under the hood** is a live evidence workspace rather than a static
-comparison. Its three actions call the Rust API to issue a workflow receipt, TCrypt-protect
-current agent handoffs, and open the durable Cerebrum human gate. Values remain in an
+comparison. Its actions call the Rust API to issue Weilliptic receipts around encrypted
+current agent handoffs and open the durable Cerebrum human gate. Values remain in an
 awaiting state until those external operations return successfully.
 
 For the two-browser presentation, use the exact worktree and port commands in the
@@ -131,7 +131,7 @@ For the two-browser presentation, use the exact worktree and port commands in th
 | `GET` | `/api/operations/applications/{id}/compliance` | Compliance investigation, fair-lending comparators, complaint, and adverse-action review |
 | `GET` | `/api/applications/{id}` | Complete synthetic case workspace |
 | `GET` | `/api/applications/{id}/agent-communications` | Database projection of agent-to-agent handoffs, data-in-flight posture, and action evidence |
-| `POST` | `/api/applications/{id}/agent-communications` | TCrypt-protect and auditor-receipt every persisted handoff; persist only after the complete proof set finalizes |
+| `POST` | `/api/applications/{id}/agent-communications` | Protect and Weilliptic-receipt every persisted handoff; persist only after the complete proof set finalizes |
 | `GET` | `/api/applications/{id}/submission` | Borrower/operator submission workspace; requires `X-Apta-Principal-Id` |
 | `POST` | `/api/applications/{id}/submission` | Idempotent borrower submission; requires principal, expected-version, idempotency, and correlation headers |
 | `POST` | `/api/applications/{id}/submission/receipt/reconcile` | Authorized operator receipt reconciliation |
@@ -144,7 +144,7 @@ For the two-browser presentation, use the exact worktree and port commands in th
 | `POST` | `/api/applications/{id}/evidence-graph/challenge` | Persist a non-mutating tamper, missing-receipt, or broken-link challenge result |
 | `POST` | `/api/applications/{id}/evidence-graph/disclosures` | Create a persisted purpose-bound selective-disclosure package |
 | `POST` | `/api/applications/{id}/run` | Concurrent deterministic constellation replay |
-| `POST` | `/api/applications/{id}/weilliptic/handoffs` | TCrypt-protect and authorized-edge round-trip-verify four current application handoffs |
+| `POST` | `/api/applications/{id}/weilliptic/handoffs` | Protect and authorized-edge round-trip-verify the current application handoffs with the configured provider |
 | `POST` | `/api/applications/{id}/weilliptic/cerebrum/start` | Run the mortgage StepAgent and persist its pending human-authority context |
 | `POST` | `/api/applications/{id}/weilliptic/cerebrum/resume` | Attach a human-decision commitment and resume the durable flow |
 | `GET` | `/api/applications/{id}/weilliptic/cerebrum/{flow_id}` | Read the commitment-only persisted Cerebrum context |
@@ -169,7 +169,7 @@ apps/api/                 Axum HTTP/SSE control plane
 crates/domain/            Mortgage types and explicit state machine
 crates/orchestrator/      Specialist contracts, replay, gates, approvals
 crates/storage/           In-memory and PostgreSQL repositories
-crates/weilliptic/        Live receipt, TCrypt, and Cerebrum adapter
+crates/weilliptic/        Live receipts, provider-neutral handoff protection, and Cerebrum adapter
 applets/                  Deployable Apta mortgage StepAgent
 migrations/               PostgreSQL schema migrations
 web/                      Non-voice mortgage operations workbench
