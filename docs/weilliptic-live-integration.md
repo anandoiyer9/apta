@@ -12,9 +12,9 @@ or authenticated human lending authority implemented on `main`.
 
 Apta uses that auditor-returned identifier verbatim as both the domain receipt ID and the
 provider proof's chain receipt ID. It does not construct a local display identifier from the
-request hash or transaction metadata. The separate transaction commitment binds the receipt ID,
-block, batch, transaction index, creation time, and returned result without pretending to be the
-wallet's raw cryptographic signature.
+request hash or transaction metadata. The provider-proof commitment binds the exact metadata
+returned by the SDK: receipt ID, storage location, status, result commitment, and any optional
+chain-position fields actually present. It does not pretend to be the wallet's raw signature.
 
 There is no local receipt signer, fabricated chain response, or sandbox fallback. The secure
 envelope is not called or represented as TCrypt. `GET /api/weilliptic/status` reports each
@@ -48,6 +48,23 @@ Apta therefore uses the real Weilliptic Auditor and Cerebrum paths, while the da
 control is the separately identified Apta secure-envelope provider. It does not claim TCrypt
 protection for this generation. The exact handoff and verification procedure is in
 [`weilliptic-deployment-readiness-2026-08-21.md`](weilliptic-deployment-readiness-2026-08-21.md).
+
+The complete alternative-path preflight passed on 2026-08-27 against `app_ops_056`:
+
+- six persisted handoffs encrypted 19 fields with AES-256-GCM and HKDF-SHA256;
+- all 19 recipient-boundary decrypt checks passed;
+- six distinct Auditor-issued receipt IDs were returned at storage location `131073`;
+- the protected payloads, field commitments, receipt IDs, and locations survived a fresh
+  PostgreSQL repository read;
+- the StepAgent paused at human authority, FlowRegistry persisted at block `3343842`, the
+  human attachment finalized at `3343856`, and the completed context finalized at `3343874`;
+- `/api/weilliptic/status` reported `all_live_verified` for receipts, configured handoff
+  protection, and Cerebrum while reporting TCrypt independently as `blocked`.
+
+The current Auditor SDK response supplies its persisted receipt ID and storage location but
+does not populate block, batch, transaction-index, or creation-time fields. Apta's receipt
+contract models those chain-position fields as optional and never fabricates them. The
+provider-proof commitment binds exactly the metadata the platform actually returned.
 
 Historical public contracts on the retired us-west pod
 `POD_83d8d0a1ecd94978afd1c7725580bcbe` (verified 2026-08-14; do not reuse after restart):
@@ -177,18 +194,18 @@ commitments, input/output commitments, timestamps, and predecessor references. N
 SSNs, bureau values, income and asset values, property details, document bodies, and free
 form reviewer rationale are excluded.
 
-The TCrypt route reads a current synthetic Apta case and protects ten fields over four
-representative boundaries:
+The handoff-protection route reads a current synthetic Apta case and protects the fields on
+six persisted workflow boundaries, including:
 
 1. document intelligence agent to three-bureau credit agent;
 2. three-bureau credit agent to pricing agent;
 3. income agent to decision agent; and
 4. appraisal agent to decision agent.
 
-The browser receives the tokenized payload, commitments, TCrypt field locations and
-reference commitments, finalized query-result commitments, and round-trip result. TCrypt's
-query calls do not return a non-zero block height, so Apta does not present one. The
-browser never receives TCrypt recovery keys or unmasked values from the proof endpoint.
+With the current secure-envelope provider, the browser receives ciphertext, the non-secret
+key reference, nonce/AAD/ciphertext commitments, and recipient-boundary verification. It
+never receives the master key or decrypted values from the proof endpoint. If TCrypt is
+restored, the dormant provider adapter can instead return its tokens and mask/unmask evidence.
 
 The Cerebrum `ExecutionContext` is commitment-only. It contains the opaque application and
 approval references, decision version, workflow/policy versions, and evidence-manifest
@@ -200,15 +217,16 @@ commitment. It contains no borrower, property, credit, income, asset, or documen
 | --- | --- | --- |
 | `GET` | `/api/weilliptic/status` | Return the SDK pin, public contract IDs, wallet address, and process-local live-verification state |
 | `GET` | `/api/applications/{id}/agent-communications` | Reload the PostgreSQL-backed handoff and proof projection |
-| `POST` | `/api/applications/{id}/agent-communications` | Protect every persisted handoff with TCrypt, issue one auditor receipt per handoff, and atomically persist the returned evidence projection |
+| `POST` | `/api/applications/{id}/agent-communications` | Protect every persisted handoff with the configured provider, issue one Auditor receipt per handoff, and atomically persist the returned evidence projection |
 | `POST` | `/api/applications/{id}/run` | Run the same bounded Apta workflow and issue its provider-independent receipt through WeilChain |
-| `POST` | `/api/applications/{id}/weilliptic/handoffs` | TCrypt-protect and round-trip-verify four current application handoffs |
+| `POST` | `/api/applications/{id}/weilliptic/handoffs` | Protect and recipient-boundary-verify the current application handoffs |
 | `POST` | `/api/applications/{id}/weilliptic/cerebrum/start` | Execute the mortgage StepAgent and persist the pending human gate |
 | `POST` | `/api/applications/{id}/weilliptic/cerebrum/resume` | Attach a human-decision commitment and resume the durable flow |
 | `GET` | `/api/applications/{id}/weilliptic/cerebrum/{flow_id}` | Read the commitment-only persisted context |
 
 The UI's **Under the hood** screen calls these endpoints directly. It presents no receipt,
-TCrypt block, or Cerebrum persistence block before the corresponding external call succeeds.
+provider evidence, receipt identifier, or Cerebrum persistence block before the corresponding
+operation succeeds.
 
 ## Run and verify
 

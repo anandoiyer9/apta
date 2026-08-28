@@ -326,11 +326,17 @@ pub struct ReceiptProviderProof {
     pub network: String,
     pub wallet_address: String,
     pub chain_receipt_id: String,
-    pub block_height: u64,
-    pub batch_id: String,
-    pub transaction_index: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_location: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_height: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transaction_index: Option<usize>,
     pub transaction_status: String,
-    pub creation_time: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creation_time: Option<String>,
     pub transaction_result_sha256: String,
     pub explorer_url: String,
 }
@@ -366,13 +372,25 @@ impl ExecutionReceipt {
                     field: "provider_proof.wallet_address",
                 });
             }
-            if proof.batch_id.is_empty()
-                || proof.batch_id.len() > 200
-                || !proof.batch_id.bytes().all(|byte| byte.is_ascii_hexdigit())
-            {
+            if proof.receipt_location.is_none() && proof.block_height.is_none() {
+                return Err(TrustError::MissingField(
+                    "provider_proof.receipt_location_or_block_height",
+                ));
+            }
+            if proof.receipt_location == Some(0) {
                 return Err(TrustError::UnsafeReference {
-                    field: "provider_proof.batch_id",
+                    field: "provider_proof.receipt_location",
                 });
+            }
+            if let Some(batch_id) = &proof.batch_id {
+                if batch_id.is_empty()
+                    || batch_id.len() > 200
+                    || !batch_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+                {
+                    return Err(TrustError::UnsafeReference {
+                        field: "provider_proof.batch_id",
+                    });
+                }
             }
             if !proof.explorer_url.starts_with("https://") || proof.explorer_url.len() > 300 {
                 return Err(TrustError::UnsafeReference {

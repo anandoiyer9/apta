@@ -159,8 +159,9 @@ substitution without claiming external finality or legal non-repudiation. See
 [ADR 0002](docs/decisions/0002-receipt-issuance-policy.md).
 
 On `weilliptic-v2`, the same provider-independent receipt contract is fulfilled by
-`weilliptic-weilchain`; issuance completes only after WADK returns finalized transaction
-evidence. See the [live Weilliptic integration guide](docs/weilliptic-live-integration.md).
+`weilliptic-weilchain`; issuance completes only after WADK returns finalized Auditor evidence,
+including its receipt ID and storage location. See the
+[live Weilliptic integration guide](docs/weilliptic-live-integration.md).
 
 ## Repository map
 

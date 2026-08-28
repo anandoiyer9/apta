@@ -66,6 +66,12 @@ nonces, route/purpose AAD, and recipient-boundary verification. Every ciphertext
 is then bound into a real Weilliptic Auditor receipt. The key file remains outside the
 repository and must be mode `0600`.
 
+The full preflight passed against `app_ops_056`: 19 fields across six handoffs were encrypted
+and recipient-verified; six real Auditor receipts survived a PostgreSQL reload; and the
+Cerebrum human gate completed at blocks `3343842`, `3343856`, and `3343874`. The Auditor
+response returned storage location `131073` and intentionally absent chain-position fields;
+Apta records those fields as absent rather than substituting zeroes in the proof contract.
+
 ## What the Weilliptic team needs to restore
 
 - Enroll the designated public account in the active Vistara organization and subgroup

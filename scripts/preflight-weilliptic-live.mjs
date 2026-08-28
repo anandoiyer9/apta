@@ -37,7 +37,7 @@ requireGate(receiptRecord.status === "issued", `workflow receipt status is ${rec
 requireGate(receiptRecord.verification?.verified === true, "workflow receipt did not verify");
 requireGate(receiptRecord.provider === "weilliptic-weilchain", `unexpected provider ${receiptRecord.provider}`);
 requireGate(proof?.transaction_status === "Finalized", "receipt transaction was not finalized");
-requireGate(proof?.block_height > 0, "receipt has no finalized block height");
+requireGate((proof?.receipt_location ?? 0) > 0 || (proof?.block_height ?? 0) > 0, "receipt has neither an Auditor storage location nor finalized block height");
 requireGate(Boolean(proof?.chain_receipt_id), "receipt has no chain receipt identifier");
 requireGate(receipt.receipt_id === proof.chain_receipt_id, "displayed receipt ID is not the auditor-returned receipt ID");
 requireGate(!receipt.receipt_id.startsWith("weilchain-receipt:"), "receipt ID was locally synthesized");
@@ -66,7 +66,10 @@ if (expectedProtectionProvider === "apta_secure_envelope") {
 } else if (expectedProtectionProvider === "tcrypt") {
   requireGate(fieldProofs.every((field) => field.mask_result_sha256?.length === 64 && field.unmask_result_sha256?.length === 64), "a TCrypt transaction result lacks its commitment");
 }
-requireGate(handoffs.every((handoff) => handoff.evidence.external_receipt_id && handoff.evidence.verification_status.includes("persisted")), "an agent handoff lacks its persisted auditor receipt");
+requireGate(handoffs.every((handoff) => handoff.evidence.external_receipt_id && (
+  handoff.evidence.verification_status.includes("persisted")
+  || handoff.evidence.verification_status.includes("finalized")
+)), "an agent handoff lacks its finalized Auditor receipt");
 requireGate(handoffs.every((handoff) => handoff.evidence.receipt_location !== null), "an auditor receipt lacks its storage location");
 
 const durableLedger = await json(`/api/applications/${proofApplicationId}/agent-communications`);
@@ -112,6 +115,7 @@ console.log(JSON.stringify({
   receipt: {
     receipt_id: receipt.receipt_id,
     chain_receipt_id: proof.chain_receipt_id,
+    receipt_location: proof.receipt_location,
     block: proof.block_height,
     batch: proof.batch_id,
     transaction_index: proof.transaction_index,
