@@ -1,4 +1,4 @@
-# Apta Weilliptic deployment readiness — 2026-08-21
+# Apta Weilliptic deployment readiness — updated 2026-08-27
 
 This is the current, secret-free deployment handoff for the Apta mortgage application.
 It supersedes retired contract addresses in historical demo notes. Never copy the wallet
@@ -27,20 +27,24 @@ official signing, WIDL, organization, address, and transport semantics.
 ## Live deployment completed on the current generation
 
 The current us-west regular pod is
-`POD_76b6a70fd2f342c8bd7f22bba09ac498`. The designated Vistara account signed both
-deployments through the official CLI, and the platform inventory now reports both applets
-with audit logging enabled:
+`POD_99d6f40fa51d4ff69796388bc0f5ed2e`. The designated Vistara account signed both
+deployments through the official CLI:
 
 | Applet name | Contract address | Finalized deployment evidence |
 | --- | --- | --- |
-| `apta_mortgage_flow_registry_v2` | `aaaaaayd2osz7cpmnjl4ekvai77udimjmgi2z2zojs67vpqj73dezsdrpm` | block `240881`; batch `84cebc2da1ed45871d0874f1784401e559b4193be1677b6dbd7fd4f94f971996` |
-| `apta_mortgage_step_agent_v2` | `aaaaaazl7i4l3ps22ijiekduwkkm3ps5xvtnwo4jpscono7a5cxytckywy` | block `241270`; batch `d9ee8e30d5e782f9b15257e3af254ffd5f68386cb97746fa2b1b6baa67525442` |
+| `apta_mortgage_flow_registry_v2` | `aaaaaa7mlyzggthb3qcbqpwf34b6idzsi75stiezfkq26nsyqtvpbpj3ui` | block `3320253`; batch `aa9ca3610b8006afc486f7afcc781680a5a689df92af3baa4d4e63a9d97603b9` |
+| `apta_mortgage_step_agent_v2` | `aaaaaa2d2dmrhohkngsi7fxwecbpiwmdflfants552ltuvuytnd3y7xaou` | block `3320634`; batch `f71999e711e8014157b01ab186b899ffeab3d6dcb60c63bdc1d25184a04bae6b` |
 
 A live FlowRegistry integration test then persisted, read back, and deleted an opaque
-human-authority context. The persist finalized at block `243972`, batch
-`365fc625f56de40bfcb6969ceea8e010f728b360cc875db37744e30090449a24`; deletion
-finalized at block `243991`, batch
-`a53abf7907c0170fc702f01840379ecaab748d14b75a3399ef003c7a5bd88082`.
+human-authority context. The persist finalized at block `3321018`, batch
+`ddc247245557eeab10f1fbb58d4ca81a893c227c21fad936ca9d754eae03d49f`; deletion
+finalized at block `3321037`, batch
+`49409866063721833698a1e5dc2e5470b03000afc265aecaef75c4805d27e6f5`.
+
+The complete Apta API path then ran the StepAgent, paused at
+`HumanUnderwritingAuthority`, persisted and reloaded the PII-free execution context, and
+resumed only after a human decision attachment. The pause persisted at block `3321340`,
+the human attachment at block `3321354`, and finalization at block `3321374`.
 
 ## Remaining external blockers
 
@@ -51,9 +55,10 @@ finalized at block `243991`, batch
    fingerprint `d9290afd2aee`.
 2. A live auditor smoke test reached the current `auditor::weil` applet but returned HTTP
    417: `User not part of this organization`. No receipt was accepted or displayed.
-3. The current pod inventory contains 24 contracts: the 22 platform contracts plus the
-   two Apta applets. It contains no TCrypt applet, and the official documentation publishes
-   no TCrypt deployment artifact or provisioning procedure.
+3. TCrypt does not resolve through Sentinel as `tcrypt`, `tcrypt::weil`, or
+   `TCrypt::weil`, and the official documentation publishes no TCrypt deployment artifact
+   or provisioning procedure. The CLI smart-contract listing endpoint also times out in
+   this generation, so the deployment handoff does not infer an address from inventory.
 4. Direct invocation of the retired TCrypt address from the prior platform generation,
    `aaaaaa4vfhlzns5j45jheptzcedljf7ms77svqt7an3xovbks2rn3b5sii`, returns
    `No ContractMetadata Found`; it cannot be reused.
@@ -69,9 +74,10 @@ around. Local encryption or locally generated receipt identifiers are prohibited
   and WIDL-compatible `mask(text)` / `unmask(hash, location)` methods.
 - Keep Sentinel certified data available for the current target pod; it is working in this
   generation and was used for the finalized deployments above.
-- Confirm whether the single-account export can now be selected directly for CLI
-  deployment. The runtime already supports that official export format; the CLI release
-  tested here expected a multi-account wallet container.
+- Fix the official `0.1.4` CLI account importer: it documents browser/account export
+  support but rejects the designated export with `missing field xprv`. Apta used a private,
+  ephemeral compatibility container solely to select that same account as the external
+  signer; the runtime already supports the official single-account export directly.
 
 ## Build and validate after the platform fix
 
@@ -110,7 +116,7 @@ list_weilpods
 deploy --file-path applets/apta_flow_registry/target/wasm32-unknown-unknown/release/apta_flow_registry.wasm \
   --widl-file applets/apta_flow_registry/apta_flow_registry.widl \
   --name apta_mortgage_flow_registry_v2 \
-  --weilpod POD_76b6a70fd2f342c8bd7f22bba09ac498 \
+  --weilpod POD_99d6f40fa51d4ff69796388bc0f5ed2e \
   --author Apta \
   --organization Vistara \
   --description "Apta mortgage durable human-authority flow registry"
@@ -118,7 +124,7 @@ deploy --file-path applets/apta_flow_registry/target/wasm32-unknown-unknown/rele
 deploy --file-path applets/apta_mortgage_step_agent/target/wasm32-unknown-unknown/release/apta_mortgage_step_agent.wasm \
   --widl-file applets/apta_mortgage_step_agent/apta_mortgage_step_agent.widl \
   --name apta_mortgage_step_agent_v2 \
-  --weilpod POD_76b6a70fd2f342c8bd7f22bba09ac498 \
+  --weilpod POD_99d6f40fa51d4ff69796388bc0f5ed2e \
   --author Apta \
   --organization Vistara \
   --description "Apta mortgage Cerebrum StepAgent with human underwriting authority"
@@ -140,8 +146,8 @@ Set only the freshly returned public identifiers:
 ```bash
 export WEILLIPTIC_ACCOUNT_FILE=/Users/anandr/Downloads/Vistara-Wallets/Manu-EngineeringDirector-Vistara.wc
 export WEILLIPTIC_WALLET_FORMAT=account_export
-export WEILLIPTIC_FLOW_REGISTRY_CONTRACT_ID=<FRESH_FLOW_REGISTRY_ADDRESS>
-export WEILLIPTIC_STEP_AGENT_CONTRACT_ID=<FRESH_STEP_AGENT_ADDRESS>
+export WEILLIPTIC_FLOW_REGISTRY_CONTRACT_ID=aaaaaa7mlyzggthb3qcbqpwf34b6idzsi75stiezfkq26nsyqtvpbpj3ui
+export WEILLIPTIC_STEP_AGENT_CONTRACT_ID=aaaaaa2d2dmrhohkngsi7fxwecbpiwmdflfants552ltuvuytnd3y7xaou
 export WEILLIPTIC_TCRYPT_CONTRACT_ID=<CURRENT_TCRYPT_ADDRESS>
 ./scripts/demo-weilliptic-live.sh
 ```

@@ -20,26 +20,32 @@ There is no local receipt signer, TCrypt substitute, fabricated chain response, 
 fallback. `GET /api/weilliptic/status` reports a capability as live-verified only after a
 real call succeeds in the current API process.
 
-## Current platform readiness — 2026-08-21
+## Current platform readiness — 2026-08-27
 
-The branch is locally complete and fail-closed, but the restarted Weilliptic platform is
-not currently ready for a truthful live Apta demonstration:
+The branch is locally complete and fail-closed. The current us-west pod is
+`POD_99d6f40fa51d4ff69796388bc0f5ed2e`, and the designated Vistara wallet successfully
+deployed the current Apta applets:
 
-- the active us-west pod observed through Sentinel is
-  `POD_6319ebed61784e72a03e7db6ec9e6ffc`;
+- Apta FlowRegistry: `aaaaaa7mlyzggthb3qcbqpwf34b6idzsi75stiezfkq26nsyqtvpbpj3ui`;
+- Apta mortgage StepAgent: `aaaaaa2d2dmrhohkngsi7fxwecbpiwmdflfants552ltuvuytnd3y7xaou`.
+
+The complete Cerebrum path is live-verified in this generation: StepAgent pause,
+FlowRegistry persistence and reload, human-decision attachment, resume, and finalization
+all succeeded with no applicant PII in the persisted context.
+
+Two Weilliptic-owned prerequisites still prevent a truthful full comparison video:
+
 - the official SDK resolves the current auditor, but the designated Vistara account is not
-  enrolled in any organization on the restarted network (`wallet link-org` returned no
-  memberships), so a receipt smoke test returned HTTP 417 `User not part of this
+  enrolled in any organization on the restarted network (`wallet link-org` returns no
+  memberships), so receipt persistence returns HTTP 417 `User not part of this
   organization`;
-- the current pod inventory contains no TCrypt applet and `tcrypt` does not resolve through
-  WNS;
-- deploying either Apta applet with the official CLI fails before transaction submission
-  while retrieving the pod's certified data.
+- TCrypt does not resolve through Sentinel, the prior real TCrypt address no longer has
+  contract metadata, and the official documentation publishes neither a current address
+  nor a deployable TCrypt artifact.
 
-Apta therefore does not publish current contract IDs or claim a live receipt, TCrypt
-protection, or Cerebrum transition for this platform generation. The Weilliptic team must
-re-enroll the designated account in Vistara, restore/provide TCrypt, and confirm certified
-deployment access. The exact handoff and verification procedure is in
+Apta therefore claims live Cerebrum execution, but does not claim a live receipt or TCrypt
+protection for this generation. The Weilliptic team must re-enroll the designated account
+in Vistara and restore/provide TCrypt. The exact handoff and verification procedure is in
 [`weilliptic-deployment-readiness-2026-08-21.md`](weilliptic-deployment-readiness-2026-08-21.md).
 
 Historical public contracts on the retired us-west pod
