@@ -1,0 +1,13 @@
+This is Apta, a mortgage application reflecting the regulated, agent-driven workflows of many Weilliptic customers.
+
+Both sides run bounded document, credit, income, appraisal, pricing, compliance, and decision-explanation agents, with a human underwriter holding final authority.
+
+On the left, the current architecture passes readable task data between authorized agents. TLS and access controls protect the system, and application logs record each step, but those records remain under institutional custody.
+
+On the right, the same handoffs travel as bank-controlled encrypted envelopes. The routing layer sees ciphertext, and the authorized recipient verifies each boundary. Every action is then bound to a live Weilliptic Auditor receipt.
+
+Open the evidence. The receipt ID and storage location came back from the platform, alongside payload, nonce, and AAD commitments, and recipient verification. Cerebrum persists the human-approval gate, so an agent cannot silently finalize the loan.
+
+If a lending decision is challenged, the bank can reconstruct the rules and evidence on either side. With Weilliptic, it can also prove which agent performed each action and that the protected payload matches the receipt.
+
+On the left, Apta can show what its systems logged. On the right, it can prove what every agent did while sensitive handoffs stay encrypted. The difference between the conventional workflow on the left and the protected workflow on the right is Weilliptic.

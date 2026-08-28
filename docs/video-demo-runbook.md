@@ -1,85 +1,158 @@
-# Apta dual-instance video demo
+# Apta live dual-path video demo
 
-This is the repeatable side-by-side presentation for the conventional `main` deployment and the Weilliptic-protected `weilliptic` deployment. Both sides use the same Apta mortgage workflow, synthetic applicant, deterministic controls, and human authority gate. Only the payload-protection and proof layers differ.
+This runbook records the same regulated mortgage workflow in two live Apta instances:
 
-## Screen arrangement
+- **Left — conventional:** readable agent task payloads and institution-controlled application logs.
+- **Right — Weilliptic-enabled:** bank-controlled encrypted handoffs, live Weilliptic Auditor receipts, and a live Cerebrum human-approval gate.
 
-- Left browser: **Current architecture** — `http://localhost:4310`
-- Right browser: **Weilliptic proof layer** — `http://localhost:4311`
-- Keep both browsers at the same dimensions and 80–90% zoom.
-- Start both on `APT-10428`, Meera Shah, in **Loan workspace**.
+Both paths use synthetic applicants and the same bounded mortgage-agent roles. Human lending authority remains outside the agents.
 
-The data is intentionally synthetic but operationally realistic. Do not introduce the contrast as a claim that banks have no security. The comparison starts from TLS, IAM, KMS, RBAC, DLP, service identities, and centralized logging on both sides.
+## Verified integration boundary
 
-## One-time worktrees
+The Weilliptic path currently verifies these capabilities against the configured platform:
 
-From the repository parent directory:
+- Weilliptic Auditor returns a real receipt ID and storage location for every recorded handoff.
+- Cerebrum persists and returns the durable human-approval gate.
+- Apta protects handoffs with its bank-controlled AES-256-GCM secure envelope, using HKDF-SHA256, a fresh nonce, authenticated context, and recipient-side verification.
+
+TCrypt is not available on the current pod. The application reports that capability as `blocked`; the video and narration do not label Apta's secure envelope as TCrypt. When TCrypt becomes available, replace the secure-envelope adapter at the existing handoff-protection boundary and rerun the same verification.
+
+## Source revisions
+
+Use separate worktrees so both branches can run at the same time without switching a branch beneath a process:
 
 ```bash
-git -C apta fetch origin
+cd /Users/anandr/Documents/GitHub
+git -C apta fetch --all --tags
 git -C apta worktree add ../apta-main origin/main
-git -C apta worktree add ../apta-weilliptic origin/weilliptic
+git -C apta worktree add ../apta-weilliptic-v2 origin/weilliptic-v2
 ```
 
-Refresh the detached demo worktrees before filming by removing and recreating them, or by checking out the tagged revisions documented in the release notes. Do not switch a branch underneath a running process.
+If a worktree already exists, update it normally rather than adding it again.
 
-## Start the left deployment
+## Start the conventional path
+
+Use a dedicated database so the conventional screen cannot inherit Weilliptic proof rows from another run.
 
 Terminal 1:
 
 ```bash
+createdb apta_conventional_demo
 cd /Users/anandr/Documents/GitHub/apta-main
-APP_BIND=127.0.0.1:8310 APP_CORS_ORIGINS=http://localhost:4310 cargo run -p apta-api
+DATABASE_URL=postgresql:///apta_conventional_demo \
+APP_BIND=127.0.0.1:8310 \
+APP_CORS_ORIGINS=http://127.0.0.1:4310,http://localhost:4310 \
+cargo run -p apta-api
 ```
+
+`createdb` is needed only once. Apta applies its migrations when the API starts.
 
 Terminal 2:
 
 ```bash
 cd /Users/anandr/Documents/GitHub/apta-main/web
-NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8310 npm run dev -- --port 4310
+NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8310 \
+npm run dev -- --hostname 127.0.0.1 --port 4310
 ```
 
-## Start the right deployment
+Open `http://127.0.0.1:4310`.
+
+## Start the Weilliptic-enabled path
+
+Use only the designated wallet. Keep the wallet and encryption key outside the repository and never print either secret.
 
 Terminal 3:
 
 ```bash
-cd /Users/anandr/Documents/GitHub/apta-weilliptic
-APP_BIND=127.0.0.1:8311 APP_CORS_ORIGINS=http://localhost:4311 cargo run -p apta-api
+cd /Users/anandr/Documents/GitHub/apta-weilliptic-v2
+DATABASE_URL=postgresql:///apta \
+APP_BIND=127.0.0.1:8311 \
+APP_CORS_ORIGINS=http://127.0.0.1:4311,http://localhost:4311 \
+WEILLIPTIC_ACCOUNT_FILE=/Users/anandr/Downloads/Vistara-Wallets/Manu-EngineeringDirector-Vistara.wc \
+WEILLIPTIC_WALLET_FORMAT=account_export \
+WEILLIPTIC_CEREBRUM_NAMESPACE=apta-mortgage \
+WEILLIPTIC_STEP_AGENT_CONTRACT_ID=aaaaaa2d2dmrhohkngsi7fxwecbpiwmdflfants552ltuvuytnd3y7xaou \
+WEILLIPTIC_FLOW_REGISTRY_CONTRACT_ID=aaaaaa7mlyzggthb3qcbqpwf34b6idzsi75stiezfkq26nsyqtvpbpj3ui \
+APTA_HANDOFF_PROTECTION_MODE=secure_envelope \
+APTA_ENVELOPE_MASTER_KEY_FILE=/Users/anandr/Downloads/apta-secure-envelope.key \
+cargo run -p apta-api
 ```
 
 Terminal 4:
 
 ```bash
-cd /Users/anandr/Documents/GitHub/apta-weilliptic/web
-NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8311 npm run dev -- --port 4311
+cd /Users/anandr/Documents/GitHub/apta-weilliptic-v2/web
+NEXT_PUBLIC_APTA_API_BASE=http://127.0.0.1:8311 \
+npm run dev -- --hostname localhost --port 4311
 ```
 
-## Two-minute choreography
+Open `http://localhost:4311`.
 
-1. **0:00–0:15 — Establish equivalence.** Show the same loan, dollar amounts, applicant facts, evidence manifest, workflow version, and human approval posture on both sides.
-2. **0:15–0:42 — Run the same workflow.** Select **Run controlled replay** on the left, then on the right. Let the specialists complete and point out that neither deployment gives an agent lending authority.
-3. **0:42–1:12 — Inspect the internal wire.** Open **Under the hood** on the left. The Airflow/XCom, queue, tool-gateway, and orchestrator hops carry readable synthetic fields after TLS terminates. Open the same view on the right. The intermediaries route TCrypt envelopes; plaintext is available only at the authorized execution edge.
-4. **1:12–1:42 — Compare evidence.** On the left, show centralized logs, correlation IDs, service principals, and institutional custody. On the right, show wallet identity, content commitments, signatures, previous-receipt links, and anchor readiness.
-5. **1:42–1:57 — Run the same challenge.** Select **Test modified copy** on both sides. The conventional copy remains structurally valid and requires reconciliation with another control. The signed receipt fails verification at the changed event and invalidates the subsequent chain.
-6. **1:57–2:06 — Land the message.** Close on the right-side trust comparison: “TCrypt protects what agents exchange. Weilliptic receipts prove what agents did.”
+## Pre-recording verification
+
+Do not record until all of these checks pass:
+
+```bash
+curl -fsS http://127.0.0.1:8310/api/health
+curl -fsS http://127.0.0.1:8311/api/health
+curl -fsS http://127.0.0.1:8311/api/weilliptic/status
+```
+
+On the Weilliptic status response, confirm:
+
+- receipts: live and verified;
+- handoff protection: live and verified;
+- Cerebrum: live and verified;
+- TCrypt: blocked/unavailable, never represented as live.
+
+Then open both UIs and confirm the selected conventional case has no external receipts while the selected Weilliptic case has a protected, recipient-verified handoff and an Auditor receipt for every ledger record.
+
+## Record the live browser paths
+
+Install web dependencies once, then invoke the recorder from the Weilliptic worktree root:
+
+```bash
+cd /Users/anandr/Documents/GitHub/apta-weilliptic-v2/web
+npm ci
+cd ..
+npm --prefix web run record:dual-live
+```
+
+The recorder navigates the running applications. It does not replay screenshots. It visits the queue, case workspaces, agent workflows, readable conventional handoffs, encrypted Weilliptic handoffs, receipt details, and a newly opened Cerebrum gate.
+
+The default raw recordings are written to:
+
+```text
+artifacts/videos/apta-dual-live-2026-08-28/conventional-live.webm
+artifacts/videos/apta-dual-live-2026-08-28/weilliptic-live.webm
+```
+
+The narration source is `scripts/apta-dual-demo-narration.txt`. Generate a voice track with the approved speech provider, saving it as `narration-deepgram-jupiter.mp3`, and render the final composition with:
+
+```bash
+scripts/render-dual-live-demo.sh
+```
+
+The renderer uses `scripts/apta-dual-live-filter.txt` and produces a 1920×1080, 30 fps H.264/AAC MP4. Generated media stays under the ignored `artifacts/` directory and is not committed to Git.
 
 ## Narration guardrails
 
 Use:
 
-- “TLS protects the connection. TCrypt protects the payload through intermediaries.”
-- “Conventional logs are essential, but their integrity generally depends on operator custody, retention controls, and reconciliation.”
-- “A signed, linked receipt is tamper-evident. When independently anchored, it supports non-repudiable, third-party-verifiable evidence.”
-- “The proof layer strengthens auditability and control evidence; it does not by itself make a mortgage program compliant.”
+- “On the left, the current architecture passes readable task data between authorized agents.”
+- “On the right, the same handoffs travel as bank-controlled encrypted envelopes.”
+- “Every recorded action is bound to a live Weilliptic Auditor receipt.”
+- “Cerebrum persists the human-approval gate.”
+- “The difference between the conventional workflow on the left and the protected workflow on the right is Weilliptic.”
 
 Avoid:
 
-- “Banks send everything insecurely.”
-- “Logs are useless.”
-- “This guarantees total compliance.”
-- “A locally linked chain is immutable or non-repudiable without an independent anchor.”
+- claiming banks have no security controls;
+- calling institution-controlled logs useless;
+- calling the secure-envelope adapter TCrypt;
+- claiming any proof layer guarantees total compliance;
+- claiming an unanchored local hash chain is independently non-repudiable.
 
 ## Demo boundary
 
-All identities, SSNs, documents, properties, bureau values, and decisions in both deployments are synthetic. The branch-level Weilliptic integration is an adapter-backed sandbox that demonstrates the receipt and TCrypt contracts. A live deployment must use approved Cerebrum/TCrypt APIs, bank-controlled key and wallet policies, independently verified anchors, retention controls, privacy review, model validation, and the institution’s complete mortgage compliance program.
+All identities, SSNs, documents, properties, bureau values, and decisions are synthetic. Auditor and Cerebrum evidence shown by the Weilliptic path comes from the configured live platform. Apta's secure envelope is an explicit alternate protection mechanism while TCrypt is unavailable, not a substitute presented under the TCrypt name.
