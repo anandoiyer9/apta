@@ -127,7 +127,17 @@ export function AgentCommunicationLedgerView({
   const [proving, setProving] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? (deploymentMode === "weilliptic" ? "http://127.0.0.1:8311" : "http://127.0.0.1:8310");
-  const proofPersisted = ledger?.execution_mode === "weilliptic";
+  const proofPersisted = ledger?.execution_mode === "weilliptic"
+    && ledger.communications.length > 0
+    && ledger.communications.every((communication) => (
+      communication.payload.protection_provider !== "none"
+      && communication.payload.roundtrip_verified === true
+      && Boolean(communication.evidence.external_receipt_id)
+      && (
+        communication.evidence.verification_status.includes("persisted")
+        || communication.evidence.verification_status.includes("finalized")
+      )
+    ));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -193,7 +203,7 @@ export function AgentCommunicationLedgerView({
         </div>
         <div className="ledger-heading-actions">
           <span className={`ledger-live-state ledger-live-${loading ? "loading" : error || proofError ? "error" : "ready"}`}>
-            <i />{loading ? "Reading records" : error ? "Source unavailable" : ledger?.execution_mode === "weilliptic" ? "Live proof returned" : "Live records"}
+            <i />{loading ? "Reading records" : error ? "Source unavailable" : proofPersisted ? "Live proof returned" : "Live records"}
           </span>
           {deploymentMode === "weilliptic" && (
             <button className="ledger-proof-button" type="button" disabled={loading || Boolean(error) || proving || proofPersisted} onClick={() => void proveCommunications()}>

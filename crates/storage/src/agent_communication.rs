@@ -267,14 +267,6 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
                     evidence.previous_record_sha256, evidence.external_receipt_id, \
                     evidence.receipt_location, evidence.signature_algorithm, evidence.block_height, evidence.batch_id, \
                     coalesce((SELECT jsonb_agg(jsonb_build_object( \
-                        'field', fp.field_name, 'reference_commitment', fp.reference_commitment_sha256, \
-                        'location', 0, 'roundtrip_verified', fp.roundtrip_verified, \
-                        'mask_block_height', 0, 'mask_batch_id', '', 'mask_result_sha256', '', \
-                        'unmask_block_height', 0, 'unmask_batch_id', '', 'unmask_result_sha256', '', \
-                        'algorithm', fp.algorithm, 'key_id', fp.key_id, 'nonce_sha256', fp.nonce_sha256, \
-                        'aad_sha256', fp.aad_sha256, 'ciphertext_sha256', fp.ciphertext_sha256) ORDER BY fp.field_name) \
-                        FROM apta_evidence.handoff_field_protections fp WHERE fp.handoff_id = h.handoff_id), \
-                    (SELECT jsonb_agg(jsonb_build_object( \
                         'field', tx.field_name, 'reference_commitment', tx.reference_commitment_sha256, \
                         'location', tx.location, 'roundtrip_verified', tx.roundtrip_verified, \
                         'mask_block_height', tx.mask_block_height, 'mask_batch_id', tx.mask_batch_id, \
@@ -282,7 +274,16 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
                         'unmask_block_height', tx.unmask_block_height, 'unmask_batch_id', tx.unmask_batch_id, \
                         'unmask_result_sha256', tx.unmask_result_sha256, \
                         'algorithm', 'TCrypt mask/unmask') ORDER BY tx.field_name) \
-                        FROM apta_evidence.tcrypt_field_transactions tx WHERE tx.handoff_id = h.handoff_id), '[]'::jsonb) AS protection_evidence \
+                        FROM apta_evidence.tcrypt_field_transactions tx WHERE tx.handoff_id = h.handoff_id), \
+                    (SELECT jsonb_agg(jsonb_build_object( \
+                        'field', fp.field_name, 'reference_commitment', fp.reference_commitment_sha256, \
+                        'location', 0, 'roundtrip_verified', fp.roundtrip_verified, \
+                        'mask_block_height', 0, 'mask_batch_id', '', 'mask_result_sha256', '', \
+                        'unmask_block_height', 0, 'unmask_batch_id', '', 'unmask_result_sha256', '', \
+                        'algorithm', fp.algorithm, 'key_id', fp.key_id, 'nonce_sha256', fp.nonce_sha256, \
+                        'aad_sha256', fp.aad_sha256, 'ciphertext_sha256', fp.ciphertext_sha256) ORDER BY fp.field_name) \
+                        FROM apta_evidence.handoff_field_protections fp WHERE fp.handoff_id = h.handoff_id), \
+                    '[]'::jsonb) AS protection_evidence \
              FROM apta_agent.agent_handoffs h \
              JOIN apta_agent.agent_definitions sender ON sender.agent_code = h.from_agent_code \
              JOIN apta_agent.agent_definitions recipient ON recipient.agent_code = h.to_agent_code \
@@ -290,7 +291,11 @@ impl AgentCommunicationRepository for PostgresCaseRepository {
              LEFT JOIN LATERAL ( \
                 SELECT er.* FROM apta_evidence.execution_records er \
                 WHERE er.workflow_id = h.workflow_id AND er.actor_ref = h.from_agent_code \
-                ORDER BY abs(extract(epoch FROM (er.created_at - h.sent_at))), er.sequence_number \
+                ORDER BY CASE \
+                    WHEN er.external_receipt_id IS NOT NULL AND er.sequence_number = h.sequence_number THEN 0 \
+                    WHEN er.external_receipt_id IS NOT NULL THEN 1 \
+                    ELSE 2 END, \
+                    abs(extract(epoch FROM (er.created_at - h.sent_at))), er.sequence_number \
                 LIMIT 1 \
              ) evidence ON TRUE \
              WHERE h.workflow_id = $1 \
@@ -844,13 +849,10 @@ mod tests {
             .expect("reload proof projection");
 
         assert_eq!(reloaded.execution_mode, "weilliptic");
-        assert_eq!(
-            reloaded.communications[0]
-                .evidence
-                .external_receipt_id
-                .as_deref(),
-            Some("test-auditor-receipt-1")
-        );
+        assert!(reloaded.communications.iter().all(|communication| {
+            let expected = format!("test-auditor-receipt-{}", communication.sequence_number);
+            communication.evidence.external_receipt_id.as_deref() == Some(expected.as_str())
+        }));
         assert_eq!(
             reloaded.communications[0].payload.safe_view["tcrypt_token"],
             "test-token-1"
