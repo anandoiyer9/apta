@@ -12,6 +12,7 @@
     "test": "npm run build && node --test tests/rendered-html.test.mjs",
     "record:dual-live": "node ../scripts/record-dual-live-demo.mjs",
     "record:product-proof": "node ../scripts/record-dual-product-proof.mjs",
+    "record:receipt-dispute": "node ../scripts/record-receipt-dispute-demo.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next"
   },
   "dependencies": {

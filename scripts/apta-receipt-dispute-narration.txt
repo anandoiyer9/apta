@@ -1,0 +1,19 @@
+This is Apta, examining a challenged mortgage decision in two architectures: conventional evidence on the left, and Weilliptic-backed evidence on the right.
+
+The applicant, Isabella Carter, says her loan was declined unfairly. Both systems open the same completed file. Compliance can reproduce the stated reason: monthly obligations were too high relative to verified income. It can inspect the adverse-action notice, compare three similarly situated approvals, review the exact policy passages supplied to the agents, and confirm that protected monitoring attributes were excluded from underwriting and pricing.
+
+That explains the decision. But a dispute creates a second question: can the bank prove that this is the evidence that existed when the decision was made?
+
+Both sides retain the same six agent handoffs. On the conventional side, authorized services receive readable task payloads and write application logs. Those logs are useful and access-controlled, but they remain inside the institution’s administrative trust boundary. A sufficiently privileged administrator, compromised service, or rogue agent could alter a copied payload and its corresponding internal record.
+
+On the Weilliptic side, the equivalent handoffs are encrypted for the recipient boundary. Every action is bound to a live Auditor receipt. The interface displays the external receipt ID, its platform storage location, the protected-payload commitment, and the linked execution evidence returned by Weilliptic.
+
+Now modify the same copied material field on both sides.
+
+On the left, the bank has a custody conflict. Its current log cannot independently establish which internally consistent version existed at decision time.
+
+On the right, the recomputed commitment no longer matches the receipt. Verification fails immediately, while the original Weilliptic record remains unchanged.
+
+A receipt does not decide whether a lending policy is fair. It proves which inputs, policies, agent actions, and decision evidence existed at that moment, so fairness can be evaluated from a trustworthy history.
+
+When a lending decision is challenged, an internal log gives the bank an explanation. A Weilliptic receipt gives the bank—and an independent reviewer—verifiable proof. The difference is Weilliptic.

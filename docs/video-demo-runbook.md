@@ -153,6 +153,44 @@ Avoid:
 - claiming any proof layer guarantees total compliance;
 - claiming an unanchored local hash chain is independently non-repudiable.
 
+## Challenged-decision receipt film
+
+Use this workflow when the central story is a disputed mortgage decline rather than a broad product tour. It opens the same synthetic case, `APT-20067`, in both running applications and shows:
+
+- the applicant's unfair-decline allegation;
+- the specific adverse-action reason, three matched approvals, retrieved policy passages, and protected-attribute firewall;
+- the same six persisted agent handoffs in both architectures;
+- readable, institution-custodied application records on the conventional side;
+- recipient-encrypted handoffs with finalized Weilliptic Auditor receipt IDs and platform locations on the Weilliptic side; and
+- a non-destructive alteration of copied evidence, producing an unresolved custody conflict on the left and a receipt-verification failure on the right.
+
+Before recording, verify that both UIs and APIs are running on the ports above. The conventional ledger must have six handoffs and zero external receipts. The Weilliptic ledger must have six handoffs, six finalized Auditor receipts, and a non-null platform location for each receipt. The recorder aborts if these preconditions are not true.
+
+Record the live applications:
+
+```bash
+cd /Users/anandr/Documents/GitHub/apta-weilliptic-v2
+npm --prefix web run record:receipt-dispute
+```
+
+Generate the approved conversational narration without committing or printing the credential:
+
+```bash
+export DEEPGRAM_API_KEY='set this in the current shell only'
+node scripts/synthesize-deepgram-narration.mjs \
+  scripts/apta-receipt-dispute-narration.txt \
+  artifacts/videos/apta-receipt-dispute-2026-08-29/narration-deepgram-jupiter.mp3
+unset DEEPGRAM_API_KEY
+```
+
+Render the 1920×1080, 30 fps H.264/AAC master:
+
+```bash
+scripts/render-receipt-dispute-demo.sh
+```
+
+The final film is written to `artifacts/videos/apta-receipt-dispute-2026-08-29/Apta-Challenged-Decision-Receipts-Conventional-vs-Weilliptic-HD.mp4`. The alteration exercise changes only an in-memory copy used by the challenge view; it never mutates the source mortgage record or its receipt. The narration states the proof boundary explicitly: a receipt does not prove that a policy is fair, but it does establish which evidence, policy references, agent actions, and decision artifacts existed at decision time.
+
 ## Demo boundary
 
 All identities, SSNs, documents, properties, bureau values, and decisions are synthetic. Auditor and Cerebrum evidence shown by the Weilliptic path comes from the configured live platform. Apta's secure envelope is an explicit alternate protection mechanism while TCrypt is unavailable, not a substitute presented under the TCrypt name.
