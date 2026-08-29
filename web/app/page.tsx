@@ -300,7 +300,7 @@ export default function Home() {
 
   const selected = loanCases.find((loan) => loan.id === selectedLoan) ?? loanCases[0];
   const copy = viewCopy[view];
-  const operationalView = !legacyDemoViews && ["pipeline", "workspace", "workflow", "approvals", "compliance"].includes(view);
+  const operationalView = !legacyDemoViews && ["pipeline", "workspace", "workflow", "approvals", "compliance", "audit"].includes(view);
 
   useEffect(() => {
     const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? defaultApiBase;
@@ -401,7 +401,7 @@ export default function Home() {
           {navItems.map((item) => (
             <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => {
               if (!legacyDemoViews && item.id === "approvals") setSelectedOperationalApplication("app_ops_055");
-              if (!legacyDemoViews && item.id === "compliance") setSelectedOperationalApplication("app_ops_067");
+              if (!legacyDemoViews && (item.id === "compliance" || item.id === "audit")) setSelectedOperationalApplication("app_ops_067");
               setView(item.id);
             }}>
               <span className="nav-glyph">{item.short}</span>
@@ -447,7 +447,7 @@ export default function Home() {
           {view === "evidence" && <EvidenceGraphLive onToast={setToast} onOpenUnderwriting={() => setView("underwriting")} />}
           {view === "approvals" && (legacyDemoViews ? <Approvals loan={selected} status={approvalStatus} comment={comment} setComment={setComment} decide={decide} onEvidence={() => setView("evidence")} /> : <OperationalMortgageConsole mode="approval" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} apiStatus={apiStatus} deploymentMode={deploymentMode} />)}
           {view === "compliance" && (legacyDemoViews ? <Compliance loan={selected} /> : <OperationalMortgageConsole mode="compliance" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} apiStatus={apiStatus} deploymentMode={deploymentMode} />)}
-          {view === "audit" && <Audit loan={selected} apiStatus={apiStatus} />}
+          {view === "audit" && (legacyDemoViews ? <Audit loan={selected} apiStatus={apiStatus} /> : <OperationalMortgageConsole mode="audit" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} apiStatus={apiStatus} deploymentMode={deploymentMode} />)}
         </div>
         <footer className="app-footer"><span>Apta UAT-3</span><span>Portfolio provenance: deterministic synthetic identities, documents, bureau reports, properties, workflows, and decisions</span><span>Proof plane: Weilliptic receipts · receipt-bound secure envelopes · Cerebrum human gate</span></footer>
       </main>

@@ -91,6 +91,16 @@ type AgentCommunicationLedger = {
   communications: AgentCommunication[];
 };
 
+export type AgentCommunicationProofSummary = {
+  communicationCount: number;
+  externalReceiptCount: number;
+  proofPersisted: boolean;
+  challengePayload: Record<string, unknown> | null;
+  committedPayloadSha256: string | null;
+  externalReceiptId: string | null;
+  receiptLocation: number | null;
+};
+
 function formatTime(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.valueOf())) return value;
@@ -113,12 +123,14 @@ export function AgentCommunicationLedgerView({
   apiStatus,
   deploymentMode,
   onProofComplete,
+  onLedgerState,
 }: {
   applicationId: string;
   loanNumber: string;
   apiStatus: ApiStatus;
   deploymentMode: DeploymentMode;
   onProofComplete?: () => void | Promise<void>;
+  onLedgerState?: (summary: AgentCommunicationProofSummary) => void;
 }) {
   const [ledger, setLedger] = useState<AgentCommunicationLedger | null>(null);
   const [loading, setLoading] = useState(true);
@@ -138,6 +150,22 @@ export function AgentCommunicationLedgerView({
         || communication.evidence.verification_status.includes("finalized")
       )
     ));
+
+  useEffect(() => {
+    if (!ledger) return;
+    const challengeCommunication = ledger.communications[0] ?? null;
+    onLedgerState?.({
+      communicationCount: ledger.communications.length,
+      externalReceiptCount: ledger.communications.filter((communication) => communication.evidence.external_receipt_id).length,
+      proofPersisted,
+      challengePayload: challengeCommunication?.payload.safe_view ?? null,
+      committedPayloadSha256: challengeCommunication?.payload.protected_payload_commitment_sha256
+        ?? challengeCommunication?.payload.payload_commitment_sha256
+        ?? null,
+      externalReceiptId: challengeCommunication?.evidence.external_receipt_id ?? null,
+      receiptLocation: challengeCommunication?.evidence.receipt_location ?? null,
+    });
+  }, [ledger, onLedgerState, proofPersisted]);
 
   useEffect(() => {
     const controller = new AbortController();

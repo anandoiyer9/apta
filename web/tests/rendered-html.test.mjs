@@ -83,6 +83,10 @@ test("renders the operational workbench and live Weilliptic evidence controls wi
   assert.match(operations, /INSTITUTIONAL RECORD \+ EXTERNAL PROOF PLANE/);
   assert.match(operations, /<AgentCommunicationLedgerView/);
   assert.match(operations, /Independent evidence is claimed only after envelope verification and live Weilliptic Auditor calls return successfully/);
+  assert.match(operations, /CHALLENGED LENDING DECISION/);
+  assert.match(operations, /Modify a copied material field after the lending decision/);
+  assert.match(operations, /No independent proof resolves which version existed/);
+  assert.match(operations, /Independent Weilliptic proof plane/);
   assert.match(ledger, /agent-communications/);
   assert.match(ledger, /Agent communication ledger/);
   assert.match(ledger, /Readable task payload/);
