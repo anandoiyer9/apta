@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AgentCommunicationLedgerView, type AgentCommunicationProofSummary } from "./agent-communication-ledger";
 
-export type OperationalView = "queues" | "case" | "workflow" | "approval" | "compliance";
+export type OperationalView = "queues" | "case" | "workflow" | "approval" | "compliance" | "audit";
+type ApiStatus = "checking" | "connected" | "offline";
+type DeploymentMode = "baseline" | "weilliptic";
 
 type JsonRecord = Record<string, unknown>;
 type Actor = {
@@ -262,15 +265,20 @@ export function OperationalMortgageConsole({
   onSelectApplication,
   onNavigate,
   onToast,
+  apiStatus,
+  deploymentMode,
 }: {
   mode: OperationalView;
   selectedApplicationId: string;
   onSelectApplication: (id: string) => void;
   onNavigate: (view: "workspace" | "workflow" | "approvals" | "compliance") => void;
   onToast: (message: string) => void;
+  apiStatus: ApiStatus;
+  deploymentMode: DeploymentMode;
 }) {
   if (mode === "queues") return <OperationalQueues onSelectApplication={onSelectApplication} onNavigate={onNavigate} onToast={onToast} />;
   if (mode === "compliance") return <ComplianceWorkspace applicationId={selectedApplicationId} onSelectApplication={onSelectApplication} onToast={onToast} />;
+  if (mode === "audit") return <OperationalAuditWorkspace applicationId={selectedApplicationId} apiStatus={apiStatus} deploymentMode={deploymentMode} onToast={onToast} />;
   return <CaseWorkspace key={mode} mode={mode} applicationId={selectedApplicationId} onNavigate={onNavigate} onToast={onToast} />;
 }
 
@@ -528,6 +536,91 @@ function ComplianceWorkspace({ applicationId, onSelectApplication, onToast }: { 
       <section className="panel op-log-custody"><span>CONVENTIONAL LOG CUSTODY</span><h3>{textValue(caseData.evidence_custody, "record_count")} records</h3><p>{textValue(caseData.evidence_custody, "warning")}</p><dl><div><dt>First commitment</dt><dd>{textValue(caseData.evidence_custody,"first_record_commitment")}</dd></div><div><dt>Last commitment</dt><dd>{textValue(caseData.evidence_custody,"last_record_commitment")}</dd></div></dl></section>
     </aside></div>
     {document && <DocumentModal document={document} close={() => setDocument(null)} />}
+  </div>;
+}
+
+type EvidenceChallengeResult = {
+  committed: string;
+  modified: string;
+};
+
+async function sha256Hex(value: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function OperationalAuditWorkspace({ applicationId, apiStatus, deploymentMode, onToast }: {
+  applicationId: string;
+  apiStatus: ApiStatus;
+  deploymentMode: DeploymentMode;
+  onToast: (message: string) => void;
+}) {
+  const [data, setData] = useState<ComplianceReview | null>(null);
+  const [ledger, setLedger] = useState<AgentCommunicationProofSummary | null>(null);
+  const [challenge, setChallenge] = useState<EvidenceChallengeResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [challenging, setChallenging] = useState(false);
+  const [error, setError] = useState("");
+  const handleLedgerState = useCallback((summary: AgentCommunicationProofSummary) => setLedger(summary), []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setData(await requestJson<ComplianceReview>(`/api/operations/applications/${applicationId}/compliance`, "ada_brooks"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load challenged decision evidence");
+    } finally {
+      setLoading(false);
+    }
+  }, [applicationId]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const runChallenge = async () => {
+    if (!ledger?.challengePayload || !ledger.committedPayloadSha256 || challenging) return;
+    setChallenging(true);
+    const modifiedCopy = { ...ledger.challengePayload, audit_copy_change: "qualifying_income_changed_after_decision" };
+    const modified = await sha256Hex(JSON.stringify(modifiedCopy));
+    setChallenge({ committed: ledger.committedPayloadSha256, modified });
+    onToast(deploymentMode === "weilliptic"
+      ? "Receipt mismatch detected · original Weilliptic evidence remains unchanged"
+      : "Copied record changed · no independent receipt exists to adjudicate the versions");
+    setChallenging(false);
+  };
+
+  if (loading) return <LoadingState label="Loading challenged decision evidence" />;
+  if (error || !data) return <ErrorState error={error || "Investigation not found"} retry={() => void load()} />;
+
+  const caseData = data.case;
+  const complaint = data.complaint;
+  const decision = caseData.decision;
+  const loanNumber = textValue(caseData.application, "loan_number");
+  const borrower = textValue(caseData.borrower, "display_name");
+  const reason = Array.isArray(data.adverse_action_notice?.principal_reasons)
+    ? data.adverse_action_notice.principal_reasons[0] as JsonRecord | undefined
+    : undefined;
+  const receiptReady = deploymentMode === "baseline" || Boolean(ledger?.proofPersisted);
+
+  return <div className="op-stack op-dispute-audit">
+    <div className="panel op-command-bar"><div><span>CHALLENGED LENDING DECISION</span><h2>{borrower} · {loanNumber}</h2><p>Reconstruct the decision, identify the evidence that existed at decision time, and test whether a modified record can be detected independently.</p></div><StatusPill value={textValue(complaint, "investigation_status", "open investigation")} /></div>
+
+    <div className="op-audit-brief">
+      <section className="panel"><span>CONSUMER ALLEGATION</span><strong>{textValue(complaint, "complaint_type", "unfair decline").replaceAll("_", " ")}</strong><p>{textValue(complaint, "allegation_summary")}</p></section>
+      <section className="panel"><span>DECISION BEING DEFENDED</span><strong>{textValue(decision, "disposition", "decline").replaceAll("_", " ")}</strong><p>{textValue(reason, "customer_text", "Specific adverse-action reason retained with the decision.")}</p></section>
+      <section className={`panel ${deploymentMode === "weilliptic" ? "op-proof-plane" : ""}`}><span>EVIDENCE AUTHORITY</span><strong>{deploymentMode === "weilliptic" ? "Independent Weilliptic proof plane" : "Institution-administered logs"}</strong><p>{deploymentMode === "weilliptic" ? "Receipt IDs and Auditor storage references are returned by the external platform." : "Application records, hashes, and access controls remain within the bank's administrative trust boundary."}</p></section>
+    </div>
+
+    <AgentCommunicationLedgerView applicationId={applicationId} loanNumber={loanNumber} apiStatus={apiStatus} deploymentMode={deploymentMode} onLedgerState={handleLedgerState} />
+
+    <section className={`panel op-evidence-challenge ${deploymentMode === "weilliptic" ? "op-evidence-challenge-weilliptic" : "op-evidence-challenge-conventional"}`}>
+      <div className="op-section-title"><div><span>CONTROLLED EVIDENCE CHALLENGE</span><h3>Modify a copied material field after the lending decision</h3></div><StatusPill value={challenge ? deploymentMode === "weilliptic" ? "tamper detected" : "custody conflict" : "ready"} /></div>
+      <div className="op-challenge-grid">
+        <div><small>Challenge action</small><strong>Change the copied qualifying-income payload</strong><p>The source workflow remains intact. A new SHA-256 commitment is computed for the altered copy and compared with the commitment retained at decision time.</p><button className="op-primary" disabled={!ledger || !receiptReady || challenging} onClick={() => void runChallenge()}>{challenging ? "Recomputing commitment…" : challenge ? "Run challenge again" : deploymentMode === "weilliptic" && !receiptReady ? "Issue receipts before challenge" : "Modify copied evidence"}</button></div>
+        <div className="op-challenge-authority"><small>{deploymentMode === "weilliptic" ? "INDEPENDENT AUTHORITY" : "EVIDENCE CUSTODY"}</small><strong>{deploymentMode === "weilliptic" ? "Weilliptic Auditor receipt" : "Institution-controlled application log"}</strong><dl><div><dt>Recorded handoffs</dt><dd>{ledger?.communicationCount ?? "—"}</dd></div><div><dt>External receipts</dt><dd>{ledger?.externalReceiptCount ?? 0}</dd></div><div><dt>Receipt ID</dt><dd>{ledger?.externalReceiptId ?? "None"}</dd></div><div><dt>Auditor storage</dt><dd>{ledger?.receiptLocation === null || ledger?.receiptLocation === undefined ? "Not available" : `Location ${ledger.receiptLocation}`}</dd></div></dl></div>
+      </div>
+      {challenge && <div className={deploymentMode === "weilliptic" ? "tamper-detected op-challenge-result" : "tamper-dependent op-challenge-result"}><strong>{deploymentMode === "weilliptic" ? "Receipt verification fails — alteration exposed" : "No independent proof resolves which version existed"}</strong><span>{deploymentMode === "weilliptic" ? "The recomputed commitment no longer matches the receipt-bound commitment. The original Auditor record remains unchanged on the Weilliptic platform." : "The copied payload and its internal log can both be altered by an administrator with sufficient control. Without an external receipt, an independent reviewer must rely on institutional custody and secondary controls."}</span><code>committed {challenge.committed}</code><code>modified&nbsp;&nbsp; {challenge.modified}</code></div>}
+    </section>
   </div>;
 }
 

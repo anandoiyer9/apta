@@ -211,7 +211,7 @@ export default function Home() {
 
   const selected = loanCases.find((loan) => loan.id === selectedLoan) ?? loanCases[0];
   const copy = viewCopy[view];
-  const operationalView = !legacyDemoViews && ["pipeline", "workspace", "workflow", "approvals", "compliance"].includes(view);
+  const operationalView = !legacyDemoViews && ["pipeline", "workspace", "workflow", "approvals", "compliance", "audit"].includes(view);
 
   useEffect(() => {
     const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? "http://127.0.0.1:8080";
@@ -312,7 +312,7 @@ export default function Home() {
           {navItems.map((item) => (
             <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => {
               if (!legacyDemoViews && item.id === "approvals") setSelectedOperationalApplication("app_ops_055");
-              if (!legacyDemoViews && item.id === "compliance") setSelectedOperationalApplication("app_ops_067");
+              if (!legacyDemoViews && (item.id === "compliance" || item.id === "audit")) setSelectedOperationalApplication("app_ops_067");
               setView(item.id);
             }}>
               <span className="nav-glyph">{item.short}</span>
@@ -350,15 +350,15 @@ export default function Home() {
         </div>
 
         <div className="content-area">
-          {view === "pipeline" && (legacyDemoViews ? <Pipeline selectedLoan={selectedLoan} onSelect={(id) => { openLoan(id); setView("workspace"); }} /> : <OperationalMortgageConsole mode="queues" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} />)}
+          {view === "pipeline" && (legacyDemoViews ? <Pipeline selectedLoan={selectedLoan} onSelect={(id) => { openLoan(id); setView("workspace"); }} /> : <OperationalMortgageConsole mode="queues" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} apiStatus={apiStatus} deploymentMode={deploymentMode} />)}
           {view === "submission" && <ApplicationSubmission apiStatus={apiStatus} onToast={setToast} />}
           {view === "underwriting" && <UnderwritingDecision onToast={setToast} onOpenSubmission={() => setView("submission")} />}
-          {view === "workspace" && (legacyDemoViews ? <Workspace loan={selected} onEvidence={() => setView("evidence")} onApproval={() => setView("approvals")} events={events} approvalStatus={approvalStatus} /> : <OperationalMortgageConsole mode="case" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} />)}
-          {view === "workflow" && (legacyDemoViews ? <Workflow loan={selected} running={running} completed={completedAgents} events={events} activeCount={activeCount} /> : <OperationalMortgageConsole mode="workflow" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} />)}
+          {view === "workspace" && (legacyDemoViews ? <Workspace loan={selected} onEvidence={() => setView("evidence")} onApproval={() => setView("approvals")} events={events} approvalStatus={approvalStatus} /> : <OperationalMortgageConsole mode="case" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} apiStatus={apiStatus} deploymentMode={deploymentMode} />)}
+          {view === "workflow" && (legacyDemoViews ? <Workflow loan={selected} running={running} completed={completedAgents} events={events} activeCount={activeCount} /> : <OperationalMortgageConsole mode="workflow" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} apiStatus={apiStatus} deploymentMode={deploymentMode} />)}
           {view === "evidence" && <EvidenceGraphLive onToast={setToast} onOpenUnderwriting={() => setView("underwriting")} />}
-          {view === "approvals" && (legacyDemoViews ? <Approvals loan={selected} status={approvalStatus} comment={comment} setComment={setComment} decide={decide} onEvidence={() => setView("evidence")} /> : <OperationalMortgageConsole mode="approval" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} />)}
-          {view === "compliance" && (legacyDemoViews ? <Compliance loan={selected} /> : <OperationalMortgageConsole mode="compliance" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} />)}
-          {view === "audit" && <Audit loan={selected} apiStatus={apiStatus} />}
+          {view === "approvals" && (legacyDemoViews ? <Approvals loan={selected} status={approvalStatus} comment={comment} setComment={setComment} decide={decide} onEvidence={() => setView("evidence")} /> : <OperationalMortgageConsole mode="approval" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} apiStatus={apiStatus} deploymentMode={deploymentMode} />)}
+          {view === "compliance" && (legacyDemoViews ? <Compliance loan={selected} /> : <OperationalMortgageConsole mode="compliance" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} apiStatus={apiStatus} deploymentMode={deploymentMode} />)}
+          {view === "audit" && (legacyDemoViews ? <Audit loan={selected} apiStatus={apiStatus} /> : <OperationalMortgageConsole mode="audit" selectedApplicationId={selectedOperationalApplication} onSelectApplication={setSelectedOperationalApplication} onNavigate={setView} onToast={setToast} apiStatus={apiStatus} deploymentMode={deploymentMode} />)}
         </div>
         <footer className="app-footer"><span>Apta UAT-3</span><span>Portfolio provenance: deterministic synthetic identities, documents, bureau reports, properties, workflows, and decisions</span><span>Operational records: PostgreSQL · main branch conventional custody</span></footer>
       </main>

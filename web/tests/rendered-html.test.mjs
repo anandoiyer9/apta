@@ -72,6 +72,10 @@ test("removes starter assets and keeps the core demo non-voice", async () => {
   assert.match(operations, /Specific reasons delivered to the applicant/);
   assert.match(operations, /MATCHED-FILE ANALYSIS/);
   assert.match(operations, /CONVENTIONAL EVIDENCE CUSTODY/);
+  assert.match(operations, /CHALLENGED LENDING DECISION/);
+  assert.match(operations, /Modify a copied material field after the lending decision/);
+  assert.match(operations, /No independent proof resolves which version existed/);
+  assert.match(operations, /Independent Weilliptic proof plane/);
   assert.match(ledger, /agent-communications/);
   assert.match(ledger, /Agent communication ledger/);
   assert.match(ledger, /Readable task payload/);

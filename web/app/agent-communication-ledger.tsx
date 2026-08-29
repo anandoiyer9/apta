@@ -44,6 +44,7 @@ type AgentCommunication = {
     payload_sha256: string;
     previous_record_sha256: string | null;
     external_receipt_id: string | null;
+    receipt_location?: number | null;
     signature_algorithm: string | null;
     block_height: number | null;
     batch_id: string | null;
@@ -64,6 +65,16 @@ type AgentCommunicationLedger = {
     evidence_relation: string;
   };
   communications: AgentCommunication[];
+};
+
+export type AgentCommunicationProofSummary = {
+  communicationCount: number;
+  externalReceiptCount: number;
+  proofPersisted: boolean;
+  challengePayload: Record<string, unknown> | null;
+  committedPayloadSha256: string | null;
+  externalReceiptId: string | null;
+  receiptLocation: number | null;
 };
 
 function formatTime(value: string) {
@@ -87,17 +98,38 @@ export function AgentCommunicationLedgerView({
   loanNumber,
   apiStatus,
   deploymentMode,
+  onLedgerState,
 }: {
   applicationId: string;
   loanNumber: string;
   apiStatus: ApiStatus;
   deploymentMode: DeploymentMode;
+  onLedgerState?: (summary: AgentCommunicationProofSummary) => void;
 }) {
   const [ledger, setLedger] = useState<AgentCommunicationLedger | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const base = process.env.NEXT_PUBLIC_APTA_API_BASE ?? "http://127.0.0.1:8080";
+  const proofPersisted = ledger?.execution_mode === "weilliptic"
+    && ledger.communications.length > 0
+    && ledger.communications.every((communication) => Boolean(communication.evidence.external_receipt_id));
+
+  useEffect(() => {
+    if (!ledger) return;
+    const challengeCommunication = ledger.communications[0] ?? null;
+    onLedgerState?.({
+      communicationCount: ledger.communications.length,
+      externalReceiptCount: ledger.communications.filter((communication) => communication.evidence.external_receipt_id).length,
+      proofPersisted,
+      challengePayload: challengeCommunication?.payload.safe_view ?? null,
+      committedPayloadSha256: challengeCommunication?.payload.protected_payload_commitment_sha256
+        ?? challengeCommunication?.payload.payload_commitment_sha256
+        ?? null,
+      externalReceiptId: challengeCommunication?.evidence.external_receipt_id ?? null,
+      receiptLocation: challengeCommunication?.evidence.receipt_location ?? null,
+    });
+  }, [ledger, onLedgerState, proofPersisted]);
 
   useEffect(() => {
     const controller = new AbortController();
