@@ -1,0 +1,27 @@
+This is Apta. Before we look at the interface, let’s establish that these are two running applications, not a collection of mock screens.
+
+On the left, the conventional main branch starts its Rust API against an isolated PostgreSQL database. On the right, the Weilliptic branch starts the same service with its proof layer enabled. Both return a live health response.
+
+Now query the databases directly. The conventional system contains eighty mortgage applications. For this case, twelve agent steps are complete and four agent handoffs are persisted. The Weilliptic database contains the same four handoffs, four corresponding Auditor receipt references, and eleven recipient-verified protected fields.
+
+Here are the two live browser applications. Both begin with real operational queues loaded from PostgreSQL. We can switch from applications awaiting sign-off to files that have not yet entered processing, then return to the review queue.
+
+Open the same application on both sides: Meera Shah, purchasing a San Francisco property with a one-million, one-hundred-forty-five-thousand-dollar mortgage request.
+
+This decision workspace is assembled from the case record, not front-end fixtures. It shows the representative credit score, deterministic debt-to-income and loan-to-value calculations, the proposed decision, and the exact policy thresholds supplied to underwriting.
+
+The credit agent reconciled Equifax, Experian, and TransUnion. The document agent stored the appraisal, integrity commitment, and extracted fields. The collateral agent evaluated three local comparables and returned the appraised value used in the decision.
+
+Now follow the workflow. Twelve bounded specialists have completed their work. They cover intake, identity, documents, credit, income, assets, appraisal, pricing, agency findings, compliance, and decision explanation. Their results are persisted as four consequential agent-to-agent handoffs.
+
+The human authority boundary is also real. The agents recommend approval with conditions, but the senior underwriter must review the material factors, supply a rationale, and issue the final determination.
+
+Up to this point, both products do the same mortgage work. Here is the difference.
+
+On the conventional main branch, an authorized internal task carries readable applicant and consent data. The application records a correlation identifier and payload commitment, but that evidence remains under institutional custody.
+
+On the Weilliptic branch, the equivalent handoff contains protected values. The recipient verifies the boundary, and the action is bound to a Weilliptic Auditor receipt. The receipt identifier and storage location are persisted beside the payload, nonce, authenticated-context, and ciphertext commitments.
+
+Finally, Cerebrum records the durable human-approval gate. The model can recommend, but it cannot silently finalize the loan.
+
+This is the same working application, the same applicant, the same agents, and the same decision authority on both sides. The difference between the conventional evidence on the left and the protected, receipt-backed workflow on the right is Weilliptic.

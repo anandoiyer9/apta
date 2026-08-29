@@ -156,3 +156,41 @@ Avoid:
 ## Demo boundary
 
 All identities, SSNs, documents, properties, bureau values, and decisions are synthetic. Auditor and Cerebrum evidence shown by the Weilliptic path comes from the configured live platform. Apta's secure envelope is an explicit alternate protection mechanism while TCrypt is unavailable, not a substitute presented under the TCrypt name.
+
+## Longer live-product proof cut
+
+The executive comparison is intentionally concise. Use the product-proof workflow when the audience also needs to see that Apta is a running application with real services, persistence, queues, agents, documents, calculations, and authority controls.
+
+The proof cut adds:
+
+- terminal-native recordings that actually start `apta-api` from `main` and `weilliptic-v2` on isolated proof ports;
+- live health responses from both Rust APIs;
+- direct PostgreSQL counts for applications, completed steps, handoffs, protected fields, and receipt references;
+- continuous browser navigation through the 80-file portfolio, queue filters, the same applicant on both branches, source-document details, three-bureau credit, appraisal comparables, the agent constellation, and human sign-off;
+- the conventional readable handoff beside its protected, receipt-backed Weilliptic equivalent;
+- a newly persisted Cerebrum human-authority gate.
+
+With the four normal demo services already running, create the proof footage with:
+
+```bash
+mkdir -p artifacts/videos/apta-product-proof-2026-08-28
+vhs scripts/terminal-proof-conventional.tape
+vhs scripts/terminal-proof-weilliptic.tape
+npm --prefix web run record:product-proof
+```
+
+Generate the narration without putting the API key in Git or the command history:
+
+```bash
+export DEEPGRAM_API_KEY='set this in the current shell only'
+node scripts/synthesize-deepgram-narration.mjs
+unset DEEPGRAM_API_KEY
+```
+
+Render the final 1920×1080 proof cut:
+
+```bash
+scripts/render-product-proof-demo.sh
+```
+
+The narration source, terminal tapes, browser recorder, synthesis utility, composition filter, and renderer are committed. All generated media remains under the ignored `artifacts/` directory.
